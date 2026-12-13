@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import signal
 import shutil
 import subprocess
 import tarfile
@@ -15,12 +16,16 @@ from .assets import Failure, digest, fetch, progress
 ENGINES = json.loads(Path(__file__).with_name("engines.json").read_text())
 PLANNER = "acestep-5Hz-lm-0.6B-Q8_0.gguf"
 SYNTH = "acestep-v15-turbo-Q4_K_M.gguf"
-BUILD_FLAGS = [
+COMMON_FLAGS = [
     "-DCMAKE_BUILD_TYPE=Release",
     "-DBUILD_SHARED_LIBS=OFF",
+]
+METAL_FLAGS = [
     "-DGGML_METAL=ON",
     "-DGGML_METAL_EMBED_LIBRARY=ON",
 ]
+CPU_FLAGS = ["-DGGML_CPU=ON", "-DGGML_NATIVE=ON", "-DGGML_METAL=OFF", "-DGGML_CUDA=OFF"]
+PLATFORMS = "macOS Apple Silicon 또는 Linux x86_64 (glibc 2.28 이상)"
 # The pinned CLI ignores request.peak_clip and clips the top 0.001% by default.
 # Normalize to the absolute peak with 1 dB of headroom before writing PCM.
 PEAK_PATCH = {
@@ -40,7 +45,18 @@ def patch_peak(source):
 
 
 def supported():
-    return platform.system() == "Darwin" and platform.machine() == "arm64"
+    if platform.system() == "Darwin":
+        return platform.machine() == "arm64"
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        return False
+    library, version = platform.libc_ver()
+    parts = version.split(".")[:2]
+    return (
+        library == "glibc"
+        and len(parts) == 2
+        and all(part.isdigit() for part in parts)
+        and tuple(map(int, parts)) >= (2, 28)
+    )
 
 
 def run(args, *, env=None, cwd=None, timeout=900, stage="설치", code=3, stdin=None):
@@ -80,6 +96,12 @@ def run(args, *, env=None, cwd=None, timeout=900, stage="설치", code=3, stdin=
                 f"{stage} 실행 실패 ({exc})", "실행 파일과 권한을 확인하세요.", code
             ) from exc
         if proc.returncode:
+            if proc.returncode == -signal.SIGKILL:
+                raise Failure(
+                    f"{stage} 프로세스가 강제 종료됐습니다 (SIGKILL).",
+                    "시스템 로그와 메모리 한도를 확인하고 다른 작업을 줄인 뒤 다시 실행하세요.",
+                    code,
+                )
             logs.seek(max(0, logs.tell() - 2500))
             detail = logs.read().decode(errors="replace").strip() or out.strip()
             raise Failure(
@@ -97,13 +119,19 @@ def home():
 class Runtime:
     def __init__(self, name):
         self.name = name
-        self.spec = ENGINES[name]
+        self.spec = ENGINES[name].copy()
+        linux_wheels = self.spec.pop("linux_wheels")
+        linux = platform.system() == "Linux"
+        if linux:
+            self.spec["wheels"] = self.spec["wheels"] | linux_wheels
+        self.backend = "metal" if name == "ace-step" and platform.system() == "Darwin" else "cpu"
+        self.flags = COMMON_FLAGS + (METAL_FLAGS if self.backend == "metal" else CPU_FLAGS)
         self.root = home()
         self.cache = self.root / "cache"
         self.models = self.root / "models" / name / self.spec.get("model", "")
         config = {k: v for k, v in self.spec.items() if k not in ("model", "files")}
         if name == "ace-step":
-            config["flags"] = BUILD_FLAGS
+            config["flags"] = self.flags
             config["peak_patch"] = PEAK_PATCH
         key = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
         self.path = self.root / "runtimes" / name / (platform.machine() + "-" + key)
@@ -244,7 +272,8 @@ for pin in sys.argv[2:]:
         missing = [name for name in targets if not self.binary_ready(name)]
         if not missing:
             return
-        if (
+        label = "Metal" if self.backend == "metal" else "CPU"
+        if self.backend == "metal" and (
             not shutil.which("xcrun")
             or subprocess.run(
                 ["xcrun", "--show-sdk-path"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -253,8 +282,13 @@ for pin in sys.argv[2:]:
             raise Failure(
                 "macOS SDK가 필요합니다.", "xcode-select --install 실행 후 다시 시도하세요."
             )
+        if self.backend == "cpu" and not all(shutil.which(c) for c in ("cc", "c++", "make")):
+            raise Failure(
+                "음악 합성기를 빌드하려면 C/C++ 컴파일러와 make가 필요합니다.",
+                "Debian 또는 Ubuntu에서는 build-essential을 설치한 뒤 다시 실행하세요.",
+            )
         self.setup_python()
-        progress("Metal 빌드 준비  " + ", ".join(missing))
+        progress(f"{label} 빌드 준비  " + ", ".join(missing))
         cmake = self.path / "venv/bin/cmake"
         with tempfile.TemporaryDirectory(dir=self.cache) as tmp:
             work = Path(tmp)
@@ -268,14 +302,22 @@ for pin in sys.argv[2:]:
             ggml = work / ("ggml-" + self.spec["ggml"])
             build = work / "build"
             run(
-                [cmake, "-S", source, "-B", build, *BUILD_FLAGS, f"-DGGML_SOURCE_DIR={ggml}"],
+                [cmake, "-S", source, "-B", build, *self.flags, f"-DGGML_SOURCE_DIR={ggml}"],
                 env=self.env,
-                stage="Metal 빌드 설정",
+                stage=f"{label} 빌드 설정",
             )
             run(
-                [cmake, "--build", build, "--parallel", "4", "--target", *missing],
+                [
+                    cmake,
+                    "--build",
+                    build,
+                    "--parallel",
+                    "4" if self.backend == "metal" else "2",
+                    "--target",
+                    *missing,
+                ],
                 env=self.env,
-                stage="Metal 빌드",
+                stage=f"{label} 빌드",
             )
             shutil.copyfile(source / "LICENSE", self.path / "LICENSE")
             shutil.copyfile(ggml / "LICENSE", self.path / "GGML-LICENSE")
@@ -287,7 +329,9 @@ for pin in sys.argv[2:]:
 
     def prepare(self, voice=None, vocal=False):
         if not supported():
-            raise Failure("지원 환경은 macOS Apple Silicon입니다.", "arm64 환경에서 실행하세요.")
+            raise Failure(
+                f"지원 환경은 {PLATFORMS}입니다.", "운영체제와 CPU 아키텍처를 확인하세요."
+            )
         import fcntl
 
         self.cache.mkdir(parents=True, exist_ok=True)

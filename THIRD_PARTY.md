@@ -1,4 +1,4 @@
-# tiger-audio v0.0.1 외부 소프트웨어 및 모델 고지
+# tiger-audio v0.0.2 외부 소프트웨어 및 모델 고지
 
 tiger-audio의 [MIT 라이선스](LICENSE)는 자체 코드에 적용됩니다. CLI 배포본은 엔진, 가중치, 음성 스타일, Python과 그 의존성을 포함하지 않습니다. 최초 실행 시 장비에서 직접 받습니다. [버전 명세](src/tiger_audio/engines.json)에 원본 URL, 크기와 SHA-256을 기록했습니다. 아래 고지는 사용 및 후속 배포 시 확인할 원문을 안내합니다.
 

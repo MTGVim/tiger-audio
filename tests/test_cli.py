@@ -4,12 +4,13 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import tempfile
 import unittest
 from unittest.mock import patch
 import wave
 
-from tiger_audio import assets, cli, generate
+from tiger_audio import assets, cli, generate, runtime
 from tiger_audio.runtime import PLANNER, Runtime
 
 
@@ -29,6 +30,115 @@ class Sandbox(unittest.TestCase):
         with patch("sys.argv", ["tiger-audio", *args, "--json"]), contextlib.redirect_stdout(out):
             code = cli.main()
         return code, json.loads(out.getvalue())
+
+
+class Platforms(Sandbox):
+    def test_linux_installation_and_diagnostics(self):
+        with (
+            patch("platform.system", return_value="Linux"),
+            patch("platform.machine", return_value="x86_64"),
+            patch("platform.libc_ver", return_value=("glibc", "2.28")),
+        ):
+            code, report = self.invoke("doctor")
+            self.assertEqual(code, 0)
+            for name, spec in runtime.ENGINES.items():
+                rt = Runtime(name)
+                self.assertEqual(report["engines"][name]["backend"], "cpu")
+                self.assertEqual(set(spec["wheels"]), set(rt.spec["wheels"]))
+                for pin, original in spec["wheels"].items():
+                    wheel = rt.spec["wheels"][pin]
+                    if original["url"].endswith("-any.whl"):
+                        self.assertEqual(wheel, original)
+                    else:
+                        self.assertIn("manylinux", wheel["url"])
+                        self.assertTrue(wheel["url"].endswith("x86_64.whl"))
+                        self.assertRegex(wheel["sha256"], "^[0-9a-f]{64}$")
+            self.assertFalse(self.home.exists())
+
+    def test_unsupported_linux(self):
+        with patch("platform.system", return_value="Linux"):
+            for machine, libc in [
+                ("aarch64", ("glibc", "2.39")),
+                ("x86_64", ("glibc", "2.27")),
+                ("x86_64", ("musl", "1.2")),
+            ]:
+                with (
+                    patch("platform.machine", return_value=machine),
+                    patch("platform.libc_ver", return_value=libc),
+                ):
+                    self.assertFalse(runtime.supported())
+                    with self.assertRaises(assets.Failure):
+                        Runtime("supertonic").prepare("F2")
+            self.assertFalse(self.home.exists())
+
+    def test_music_devices(self):
+        lyrics = self.root / "lyrics.txt"
+        lyrics.write_text("한 걸음 더", encoding="utf-8")
+        for system, device, flag in [
+            ("Linux", "CPU", "-DGGML_CPU=ON"),
+            ("Darwin", "MTL0", "-DGGML_METAL=ON"),
+        ]:
+            with patch("platform.system", return_value=system):
+                rt = Runtime("ace-step")
+            self.assertIn(flag, rt.flags)
+            for vocal in (False, True):
+                opts = ["--lyrics-file", str(lyrics)] if vocal else []
+                args = cli.parser().parse_args(
+                    ["music", "piano", "--duration", "8", "-o", str(self.output), *opts]
+                )
+                cli.validate(args)
+
+                def plan(cmd, **kwargs):
+                    if cmd[0].name == "ace-lm":
+                        request = cmd[cmd.index("--request") + 1]
+                        (self.root / "request0.json").write_bytes(request.read_bytes())
+
+                with patch("tiger_audio.generate.run", side_effect=plan) as invoke:
+                    generate.music(rt, args, self.root)
+                commands = [call.args[0] for call in invoke.call_args_list]
+                self.assertEqual(
+                    [cmd[0].name for cmd in commands],
+                    ["ace-lm", "ace-synth"] if vocal else ["ace-synth"],
+                )
+                for cmd in commands:
+                    self.assertEqual(cmd[1:3], ["--device", device])
+                    if cmd[0].name == "ace-lm" and device == "CPU":
+                        self.assertEqual(cmd[-2:], ["--max-seq", "2048"])
+                    else:
+                        self.assertNotIn("--max-seq", cmd)
+
+    def test_killed_process_reports_stage_and_recovery(self):
+        with patch("subprocess.Popen") as popen:
+            proc = popen.return_value.__enter__.return_value
+            proc.communicate.return_value = ("", None)
+            proc.returncode = -signal.SIGKILL
+            with self.assertRaises(assets.Failure) as failure:
+                runtime.run(["ace-lm"], stage="보컬 계획", code=4)
+        self.assertEqual(failure.exception.code, 4)
+        self.assertIn("보컬 계획", str(failure.exception))
+        self.assertIn("메모리", failure.exception.info["hint"])
+
+    def test_publish_exclusive(self):
+        if not runtime.supported():
+            self.skipTest("Requires a supported OS")
+        for directory in (False, True):
+            src = self.root / f"source-{directory}"
+            dst = self.root / f"output-{directory}"
+            if directory:
+                src.mkdir()
+                dst.mkdir()
+            else:
+                src.write_bytes(b"new")
+                dst.write_bytes(b"existing")
+            with self.assertRaises(FileExistsError):
+                generate.publish(src, dst)
+            self.assertTrue(src.exists())
+            if not directory:
+                self.assertEqual(dst.read_bytes(), b"existing")
+            final = self.root / f"published-{directory}"
+            generate.publish(src, final)
+            self.assertTrue(final.exists())
+            self.assertFalse(src.exists())
 
 
 class Contracts(Sandbox):

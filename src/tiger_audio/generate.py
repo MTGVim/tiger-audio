@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sys
 import tempfile
 import wave
 
@@ -116,9 +117,24 @@ def music(rt, args, folder):
         request["caption"] += " Instrumental only. No vocals, spoken words or vocal samples."
     path = folder / "request.json"
     path.write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
-    options = ["--device", "MTL0", "--models", rt.models, "--request"]
+    device = "MTL0" if rt.backend == "metal" else "CPU"
+    options = ["--device", device, "--models", rt.models, "--request"]
+    timeout = max(900, args.duration * 60) if device == "CPU" else 900
     if args.lyrics:
-        run([rt.path / "ace-lm", *options, path], cwd=folder, stage="보컬 계획", code=4)
+        planner = [rt.path / "ace-lm", *options, path]
+        if device == "CPU":
+            # Avoid allocating the full 8192-token KV cache for short songs.
+            # Budget for prompt/metadata, repeated text and 5 audio codes per second.
+            budget = 1024 + 2 * len((args.text + args.lyrics).encode()) + args.duration * 5
+            if budget <= 4096:
+                planner.extend(["--max-seq", "2048" if budget <= 2048 else "4096"])
+        run(
+            planner,
+            cwd=folder,
+            stage="보컬 계획",
+            code=4,
+            timeout=timeout,
+        )
         path = folder / "request0.json"
         planned = json.loads(path.read_text(encoding="utf-8"))
         if any(
@@ -126,7 +142,13 @@ def music(rt, args, folder):
             for k in ("caption", "duration", "vocal_language", "lyrics")
         ):
             raise Failure("플래너가 요청 내용을 변경했습니다.", "가사와 언어를 확인하세요.", 4)
-    run([rt.path / "ace-synth", *options, path], cwd=folder, stage="음악 합성", code=4)
+    run(
+        [rt.path / "ace-synth", *options, path],
+        cwd=folder,
+        stage="음악 합성",
+        code=4,
+        timeout=timeout,
+    )
     return [(folder / (path.stem + "0.wav"), None)], result
 
 
@@ -154,10 +176,15 @@ def inspect_wav(path, command):
 
 
 def publish(source, destination):
-    # macOS RENAME_EXCL also protects an empty directory from a concurrent writer.
-    rename = ctypes.CDLL(None, use_errno=True).renamex_np
-    rename_excl = 0x00000004
-    if rename(os.fsencode(source), os.fsencode(destination), rename_excl):
+    # Both syscalls reject an existing destination, including an empty directory.
+    libc = ctypes.CDLL(None, use_errno=True)
+    src, dst = os.fsencode(source), os.fsencode(destination)
+    if sys.platform == "linux":
+        at_fdcwd, rename_noreplace = -100, 1
+        result = libc.renameat2(at_fdcwd, src, at_fdcwd, dst, rename_noreplace)
+    else:
+        result = libc.renamex_np(src, dst, 4)  # RENAME_EXCL
+    if result:
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error), str(destination))
 
@@ -190,7 +217,7 @@ def generate(args):
         info["model_revision"] = rt.spec["model"]
     return {
         "engine": rt.name,
-        "backend": "metal" if args.command == "music" else "cpu",
+        "backend": rt.backend,
         "revision": rt.spec["revision"],
         "files": files,
         **info,

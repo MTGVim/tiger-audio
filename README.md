@@ -2,11 +2,14 @@
   <img src="assets/tiger-audio.webp" alt="tiger-audio" width="360">
 </h1>
 
-Apple Silicon Mac에서 음성, 효과음, 음악을 WAV 파일로 만듭니다. 한국어 내레이션은 F2 목소리로, 배경음악은 가사 없이 시작합니다. 처음 쓰는 엔진만 자동으로 설치하며 합성은 이 Mac에서 실행합니다.
+Apple Silicon Mac과 Linux x86_64에서 음성, 효과음, 음악을 WAV 파일로 만듭니다. 한국어 내레이션은 F2 목소리로, 배경음악은 가사 없이 시작합니다. 처음 쓰는 엔진만 자동으로 설치하고 내 컴퓨터에서 합성합니다.
 
 ## 첫 파일 만들기
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/)와 Git이 설치된 Apple Silicon Mac에서 실행하세요. 음악 생성에는 Apple 명령줄 개발 도구도 필요합니다. SDK가 없다면 `xcode-select --install`로 준비하세요.
+[uv](https://docs.astral.sh/uv/getting-started/installation/)와 Git을 준비하세요. 음성과 효과음은 두 환경 모두 CPU로 생성합니다. 음악을 만들 때만 컴파일러가 필요합니다.
+
+- **Linux x86_64**에서는 glibc 2.28 이상이 필요합니다. 음악도 CPU로 생성하므로 별도 GPU가 필요 없습니다. Ubuntu와 Debian에서 음악용 빌드 도구가 없다면 `sudo apt install build-essential`로 설치하세요.
+- **Apple Silicon Mac**에서는 음악에 Metal을 사용합니다. Apple 명령줄 개발 도구가 없다면 `xcode-select --install`로 설치하세요.
 
 ```bash
 uv tool install git+https://github.com/MTGVim/tiger-audio --python 3.12.13
@@ -38,12 +41,12 @@ CLI 버전 번호가 같아도 최신 커밋을 받을 수 있습니다. 호환�
 
 명령을 실행하면 확인 질문 없이 준비부터 생성까지 진행합니다. 아래 용량은 모델, 엔진 파일과 Python 패키지의 합계입니다. uv가 따로 설치하는 Python, 빌드 임시 공간과 캐시는 빠져 있습니다.
 
-| 처음 쓰는 기능 | 받을 파일 크기 | 이 Mac에서 걸린 시간의 예 |
-|---|---:|---:|
-| 한국어 F2 | 약 439 MB | 약 22초 |
-| 효과음 | 약 121 MB | 약 37초 |
-| 무보컬 음악 | 약 2.63 GB | 30초 곡에 약 91초 |
-| 음악 설치 후 보컬 추가 | 약 710 MB | 30초 곡에 약 39초 |
+| 처음 쓰는 기능 | Linux 다운로드 | Mac 다운로드 | Apple M4 Pro에서 걸린 시간 |
+|---|---:|---:|---:|
+| 한국어 F2 | 약 442 MB | 약 439 MB | 약 22초 |
+| 효과음 | 약 153 MB | 약 121 MB | 약 37초 |
+| 무보컬 음악 | 약 2.60 GB | 약 2.63 GB | 30초 곡에 약 91초 |
+| 음악 설치 후 보컬 추가 | 약 710 MB | 약 710 MB | 30초 곡에 약 39초 |
 
 인터넷 속도와 장비에 따라 달라집니다. 터미널에서는 큰 파일의 진행률, 받은 용량, 속도와 예상 남은 시간을 표시합니다. 빌드나 합성이 길어지면 경과 시간을 알립니다. 일시적인 다운로드 오류는 최대 세 번 더 시도합니다. 중단했거나 연결이 끊겼다면 **같은 명령을 다시 실행하세요.** 서버가 이어받기를 지원하면 받던 위치부터 계속합니다. 완료한 파일은 크기와 SHA-256을 확인해 재사용합니다.
 
@@ -105,7 +108,7 @@ tiger-audio tts "오늘의 소식입니다." -o news.wav --json
 
 ## 검증과 라이선스
 
-Apple M4 Pro에서 한국어·영어·일본어 음성, 효과음, 무보컬 음악과 한국어·영어 가사 입력을 검증했습니다. 다른 언어의 품질과 다른 운영체제, CUDA 및 CPU 전용 음악 생성은 검증하지 않았습니다. [실행 기록](VERIFICATION.md) · [제품 설계](SPEC.md) · [제작 기록 조사](RESEARCH.md)
+Apple M4 Pro에서 한국어·영어·일본어 음성, 효과음, 무보컬 음악과 한국어·영어 가사 입력을 검증했습니다. Apple Silicon에서 에뮬레이션한 Ubuntu 24.04 x86_64에서는 CPU로 한국어 음성, 효과음, 배경음악과 한국어 가사를 넣은 곡을 생성했습니다. Intel N100 실기에서의 속도와 음질은 아직 확인하지 않았습니다. [실행 기록](VERIFICATION.md) · [제품 설계](SPEC.md) · [제작 기록 조사](RESEARCH.md)
 
 자체 코드는 [MIT](LICENSE)입니다. 엔진과 모델에는 [각 배포처의 조건](THIRD_PARTY.md)이 적용됩니다. 개발용 테스트는 `PYTHONPATH=src python3 -m unittest discover -s tests`로 실행할 수 있습니다.
 

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tiger-audio"
-version = "0.0.1"
-description = "Local speech, sound effects and music for Apple Silicon"
+version = "0.0.2"
+description = "Local speech, sound effects and music for Apple Silicon and Linux x86-64"
 readme = "README.md"
 requires-python = ">=3.11.4"
 license = "MIT"

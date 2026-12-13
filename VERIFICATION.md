@@ -1,6 +1,42 @@
-# tiger-audio v0.0.1 실행 검증
+# tiger-audio 실행 검증
 
-2026년 12월 13일 Apple M4 Pro, 통합 메모리 24 GiB, macOS 27.2 arm64, uv 0.11.7에서 검증했습니다. 이 장비에서는 세 엔진이 모두 설치됐고 네트워크를 차단한 뒤에도 각각 새 WAV를 생성했습니다. 다른 Mac, Intel, Linux, Windows, NVIDIA CUDA와 CPU 전용 음악은 미검증입니다.
+## v0.0.2 Linux x86_64 CPU
+
+2026년 12월 13일 Apple M4 Pro의 Docker Desktop에서 Ubuntu 24.04.5 x86_64(glibc 2.39)를 에뮬레이션했습니다. 음성, 효과음, 음악과 가사를 넣은 곡을 모두 CPU로 생성했습니다. Intel N100 실기에서의 속도, 메모리 사용량과 장시간 합성은 아직 확인하지 않았습니다.
+
+별도 uv 도구 환경과 빈 `TIGER_AUDIO_HOME`에서 Python 3.12.13으로 CLI를 설치했습니다. [엔진 명세](src/tiger_audio/engines.json)의 소스와 모델은 v0.0.1과 같습니다. Linux용 Python 패키지 13개는 배포처에서 받아 크기와 SHA-256을 확인했습니다. Supertonic 3의 ONNX와 ACE-Step 1.5 Turbo의 GGUF는 읽기 전용으로 연결한 기존 모델에서 `TIGER_AUDIO_MODEL_SOURCE`로 복사했습니다. 첫 실행 시간에는 가중치를 인터넷에서 내려받는 시간이 빠져 있습니다.
+
+```bash
+tiger-audio tts "안녕하세요. 오늘은 자전거를 타는 날입니다." -o voice.wav --json
+tiger-audio sfx --sound page/turn -o page.wav --json
+printf '%s\n' '안녕하세요.' '' '반갑습니다.' > narration.txt
+tiger-audio tts --file narration.txt --split -o clips --json
+tiger-audio sfx "soft cinematic whoosh" -o whoosh.wav --json
+tiger-audio music "warm ambient piano" --duration 8 --seed 4151 -o music.wav --json
+printf '%s\n' '[Verse]' '창문을 열면 바람이 불어' '고요한 아침이 방 안을 채워' > lyrics.txt
+tiger-audio music "acoustic folk, solo vocal" --lyrics-file lyrics.txt --duration 10 --seed 42 -o song.wav --json
+```
+
+음악은 `build-essential`을 설치한 환경에서 `Runtime("ace-step").prepare(vocal=True)`로 합성기와 플래너를 함께 준비했습니다. CMake 설치, 빌드와 모델 복사에 77.57초가 걸렸습니다. 대본 분할부터는 컨테이너의 네트워크를 끊었습니다. 이후 같은 환경에 wheel을 오프라인으로 재설치하고 새 출력 경로로 재실행했습니다.
+
+| 요청 | 첫 실행 | 오프라인 재실행 | 첫 실행 최대 RSS | 첫 WAV 길이 |
+|---|---:|---:|---:|---:|
+| 한국어 F2 | 설치 포함 12.66초 | 5.37초 | 529,888 KiB | 3.208초 |
+| Earshot `page/turn` | 설치 포함 17.41초 | 4.19초 | 407,392 KiB | 1.112초 |
+| 배경음악 8초 | 준비 후 47.56초 | 49.91초 | 743,804 KiB | 8.000초 |
+| 한국어 가사 10초 | 메모리 조정 후 92.48초 | 추가 측정 없음 | 747,108 KiB | 9.600초 |
+
+최대 RSS는 Linux `/usr/bin/time`이 보고한 프로세스의 최대 상주 메모리입니다. 컨테이너에는 메모리 740 MiB, 스왑 포함 총 1,550 MiB를 허용했습니다. 플래너가 기본 8,192토큰을 예약했을 때 메모리 부족으로 강제 종료됐고 결과 파일은 남지 않았습니다. 같은 가사에 `--max-seq 2048`을 적용해 성공했습니다. 긴 가사에는 [입력 크기에 따른 한도](SPEC.md#배경음악과-보컬곡)를 적용합니다. 이 측정값으로 최소 메모리 사양을 정하지 않았습니다.
+
+대본 분할은 4.99초에 두 파일(1.025초, 1.044초)을, 영어 설명으로 요청한 효과음은 4.62초에 한 파일(0.398초)을 만들었습니다. FFmpeg로 WAV를 끝까지 디코딩하고 샘플 값과 피크를 검사했습니다. 무음과 클리핑은 발견되지 않았습니다. 같은 시드의 배경음악과 같은 ID의 효과음은 재실행 전후 SHA-256이 각각 일치했습니다. 음성은 AI로 합성했습니다. 발음, 효과음의 일치도, 보컬 유무와 가사 전달은 청취로 확인하지 않았습니다.
+
+`doctor`가 집계한 모델과 실행 환경의 파일 크기는 음성 542.9 MB, 효과음 443.8 MB, 보컬 포함 음악 3,362.1 MB입니다. 공유 캐시 폴더는 `du -sh` 기준 942 MiB를 차지했습니다. 공유 파일을 중복 집계할 수 있어 수치를 합산하지 않았습니다.
+
+같은 wheel을 Apple M4 Pro의 독립된 도구 환경에도 설치했습니다. 이전 Mac 런타임 키 세 개가 유지됐습니다. v0.0.1 자산을 복제한 뒤 네트워크와 원본 쓰기를 차단하고 한국어 F2, `page/turn`과 Metal 배경음악 8초를 생성해 전체 디코딩을 확인했습니다. 두 플랫폼에서 단위 테스트 18개가 각각 통과했고 빈 루트에서 `doctor`가 파일을 만들지 않았습니다.
+
+## v0.0.1 Apple Silicon
+
+2026년 12월 13일 Apple M4 Pro, 통합 메모리 24 GiB, macOS 27.2 arm64, uv 0.11.7에서 검증했습니다. 이 장비에서는 세 엔진이 모두 설치됐고 네트워크를 차단한 뒤에도 각각 새 WAV를 생성했습니다. v0.0.1에서는 다른 Mac과 Linux, Windows에서 시험하지 않았습니다.
 
 ## 설치와 실행 방법
 

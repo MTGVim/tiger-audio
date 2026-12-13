@@ -8,7 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from .assets import Failure, progress, valid
 from .generate import DISCLOSURE, generate
-from .runtime import ENGINES, PLANNER, Runtime, home, supported
+from .runtime import ENGINES, PLANNER, PLATFORMS, Runtime, home, supported
 
 TTS_LANGS = "ar bg cs da de el en es et fi fr hi hr hu id it ja ko lt lv nl pl pt ro ru sk sl sv tr uk vi".split()
 VOCAL_LANGS = "ar az bg bn ca cs da de el en es fa fi fr he hi hr ht hu id is it ja ko la lt ms ne nl no pa pl pt ro ru sa sk sr sv sw ta te th tl tr uk ur vi yue zh".split()
@@ -27,9 +27,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def parser():
-    app = Parser(
-        prog="tiger-audio", description="로컬 음성, 효과음, 음악 생성기 (macOS Apple Silicon)"
-    )
+    app = Parser(prog="tiger-audio", description=f"로컬 음성, 효과음, 음악 생성기 · {PLATFORMS}")
     try:
         release = version("tiger-audio")
     except PackageNotFoundError:
@@ -127,7 +125,7 @@ def inspect_engine(name):
     result = {
         "revision": spec["revision"],
         "runtime": str(rt.path),
-        "backend": "metal" if name == "ace-step" else "cpu",
+        "backend": rt.backend,
         "python": spec["python"],
     }
     paths = [rt.path]
@@ -197,7 +195,7 @@ def doctor(as_json):
     }
     broken = any(e["status"] in ("incomplete", "unsupported") for e in engines.values())
     if broken:
-        data["hint"] = "macOS arm64 환경을 확인하고 해당 생성 명령을 다시 실행하세요."
+        data["hint"] = f"{PLATFORMS}에서 해당 생성 명령을 다시 실행하세요."
     if as_json:
         print(json.dumps(data, ensure_ascii=False))
     else:
