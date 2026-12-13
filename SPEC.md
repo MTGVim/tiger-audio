@@ -4,10 +4,10 @@
 
 ## 첫 사용
 
-최초 배포는 GitHub에서 uv로 설치하는 방식입니다. 아래 주소의 `<owner>`는 공개 저장소를 정한 뒤 실제 소유자로 바꿉니다. 로컬 검증에서는 별도 환경에 `uv tool install .`로 설치합니다.
+uv로 GitHub 저장소의 `main` 브랜치에서 설치합니다. 로컬 소스를 검증할 때는 별도 환경에 `uv tool install .`로 설치합니다.
 
 ```bash
-uv tool install git+https://github.com/<owner>/tiger-audio
+uv tool install git+https://github.com/MTGVim/tiger-audio --python 3.12.13
 tiger-audio --help
 tiger-audio tts "안녕하세요" -o voice.wav
 tiger-audio sfx "page turn" -o page.wav

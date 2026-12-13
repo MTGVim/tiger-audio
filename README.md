@@ -1,21 +1,38 @@
-# tiger-audio
+<h1 align="center">
+  <img src="assets/tiger-audio.webp" alt="tiger-audio" width="360">
+</h1>
 
 Apple Silicon Mac에서 음성, 효과음, 음악을 WAV 파일로 만듭니다. 한국어 내레이션은 F2 목소리로, 배경음악은 가사 없이 시작합니다. 처음 쓰는 엔진만 자동으로 설치하며 합성은 이 Mac에서 실행합니다.
 
 ## 첫 파일 만들기
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/)가 설치된 Mac에서 이 저장소의 루트로 이동해 실행하세요. 음악에는 Apple 명령줄 개발 도구도 필요합니다. SDK가 없다면 `xcode-select --install`로 준비하세요.
+[uv](https://docs.astral.sh/uv/getting-started/installation/)와 Git이 설치된 Apple Silicon Mac에서 실행하세요. 음악 생성에는 Apple 명령줄 개발 도구도 필요합니다. SDK가 없다면 `xcode-select --install`로 준비하세요.
 
 ```bash
-uv tool install . --python 3.12.13
+uv tool install git+https://github.com/MTGVim/tiger-audio --python 3.12.13
+```
+
+셸에서 명령을 찾지 못하면 `uv tool update-shell`을 실행한 뒤 터미널을 다시 여세요. 설치 후에는 어느 폴더에서든 원하는 명령을 실행할 수 있습니다.
+
+```bash
 tiger-audio tts "안녕하세요." -o voice.wav
 tiger-audio sfx "soft cinematic whoosh" -o whoosh.wav
 tiger-audio music "warm ambient piano" --duration 30 -o bgm.wav
 ```
 
-셸에서 명령을 찾지 못하면 `uv tool update-shell`을 실행한 뒤 터미널을 다시 여세요. 설치 후에는 어느 폴더에서든 실행할 수 있습니다. 출력에는 새 경로를 지정하세요. 상위 폴더는 자동으로 만들며 기존 파일은 덮어쓰지 않습니다.
+출력에는 새 경로를 지정하세요. 상위 폴더는 자동으로 만들며 기존 파일은 덮어쓰지 않습니다.
 
 **생성 음성을 사용할 때는 AI로 합성한 사실을 표시하세요.** 예를 들어 영상 설명에 “이 음성은 AI로 합성되었습니다.”를 넣을 수 있습니다. [모델별 사용 조건](THIRD_PARTY.md)을 확인하세요.
+
+## 업데이트
+
+위 명령으로 설치하면 GitHub의 `main` 브랜치에서 최신 커밋을 가져옵니다. 새 커밋을 적용하려면 다음 명령을 실행하세요.
+
+```bash
+uv tool upgrade tiger-audio
+```
+
+CLI 버전 번호가 같아도 최신 커밋을 받을 수 있습니다. 호환되는 모델과 실행 환경은 그대로 사용합니다.
 
 ## 첫 실행과 다운로드
 
