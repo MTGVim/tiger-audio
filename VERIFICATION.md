@@ -1,0 +1,62 @@
+# tiger-audio v0.0.1 실행 검증
+
+2026년 12월 13일 Apple M4 Pro, 통합 메모리 24 GiB, macOS 27.2 arm64, uv 0.11.7에서 검증했습니다. 이 장비에서는 세 엔진이 모두 설치됐고 네트워크를 차단한 뒤에도 각각 새 WAV를 생성했습니다. 다른 Mac, Intel, Linux, Windows, NVIDIA CUDA와 CPU 전용 음악은 미검증입니다.
+
+## 설치와 실행 방법
+
+빈 uv 도구 폴더와 별도 `TIGER_AUDIO_HOME`을 사용해 `uv tool install . --python 3.12.13`으로 설치했습니다. 저장소 밖에서 실행했습니다. 이후 기본 uv 도구 위치에도 설치해 `tiger-audio --version`이 0.0.1을 반환하고 `doctor --json`에서 세 엔진 모두 `ready`임을 확인했습니다. 아래 파일명은 저장소 밖 검토 폴더의 `samples/` 기준입니다. 음성은 AI로 합성했습니다.
+
+```bash
+tiger-audio tts "실내 자전거, 사흘은 열심히 탔는데, 나흘째엔 왜 옷걸이가 될까요?" -o voice.wav --json
+tiger-audio tts "Good morning, it is time to ride." --lang en -o english.wav --json
+tiger-audio tts "おはようございます。" --lang ja -o japanese.wav --json
+tiger-audio tts --file narration.txt --split -o clips --json
+tiger-audio sfx --sound page/turn -o page.wav --json
+tiger-audio sfx "soft cinematic whoosh" -o whoosh.wav --json
+tiger-audio music "warm ambient piano" --duration 30 --seed 489110626 -o warm-piano.wav --json
+tiger-audio music "Playful breezy mellow jazz funk underscore for a short slice-of-life comic animation. Pizzicato upright bass, dry soft brushed rim clicks, muted nylon guitar plucks, light syncopated Rhodes piano chords. Intimate warm room, subtle swing, light pulse with room for narration, gently uplifting final cadence." --duration 60 --bpm 100 --seed 4151 -o bgm.wav --json
+tiger-audio music "Gentle acoustic folk with solo female lead, sparse piano and guitar" --duration 30 --seed 42 --lyrics-file lyrics-ko.txt -o vocal.wav --json
+tiger-audio music "Gentle acoustic folk with solo female lead, sparse piano and guitar" --duration 10 --seed 1231010639 --lyrics-file lyrics-en.txt --lang en -o vocal-en.wav --json
+```
+
+한국어 가사 파일의 첫 두 줄은 “창문을 열면 바람이 불어 / 고요한 아침이 방 안을 채워”입니다. 원본 가사 파일 두 개와 실행별 명령, 종료 상태 및 측정 로그는 검토 폴더에 두었습니다. 반복 실행은 다른 출력 경로를 지정했습니다.
+
+## 실행 비용
+
+한 번씩 잰 경과 시간입니다. 파일 크기와 메모리는 10진 MB 단위입니다. 최초와 재실행의 최대 상주 메모리는 각각 `/usr/bin/time -l`의 maximum resident set size이고, GPU 할당과 자식 프로세스 전체의 동시 사용량을 합산한 수치가 아닙니다. 디스크 증분은 해당 루트의 실행 전후 `du -sk` 차이입니다. 내려받을 크기는 [고정 파일 목록](src/tiger_audio/engines.json)의 합계이며 uv 관리 Python, 통신 오버헤드와 재시도를 포함한 실전송량은 측정하지 않았습니다.
+
+| 기능과 측정 파일 | 최초 준비와 생성 | 오프라인 재실행 | 최대 상주 메모리 최초 / 재실행 | 디스크 증분 | 받을 파일 |
+|---|---:|---:|---:|---:|---:|
+| 한국어 F2 `voice.wav` | 22.01초 | 1.49초 | 559 / 578 MB | 821 MB | 439 MB |
+| 종이 넘김 `page.wav` | 37.36초 | 2.12초 | 332 / 303 MB | 965 MB | 121 MB |
+| 30초 피아노 `piano.wav` | 91.09초 | 5.22초 | 2,024 / 2,013 MB | 3,028 MB | 2,630 MB |
+| 한국어 보컬 추가 `song.wav` | 39.49초 | 7.62초 | 2,864 / 2,863 MB | 730 MB | 710 MB |
+
+음성 측정 루트에는 음악 빌드를 미리 시험한 파일이 있었고 Supertonic은 처음 설치했습니다. 효과음과 음악은 각각 빈 루트에서 시작했습니다. 보컬은 무보컬 설치에 플래너를 추가한 비용입니다. 네 행 모두 재실행의 디스크 증분은 0이었습니다. 첫 피아노 실행에서 임의로 정한 시드 489110626을 이후 명시했습니다.
+
+위 음악 비용은 출력 피크 조정 전 기록입니다. 최종 빌드는 기존 소스와 가중치를 재사용해 네트워크 없이 실행 파일 두 개를 다시 빌드하고 보컬곡까지 생성하는 데 27.56초가 들었습니다. 최종 빌드의 무보컬 피아노는 5.11초, 한국어 보컬 재실행은 7.54초였습니다. 최종 빌드에서 전체 모델을 다시 다운로드하는 시험은 반복하지 않았습니다.
+
+## 실제 결과
+
+| 엔진과 백엔드 | 검증한 범위와 출력 |
+|---|---|
+| Supertonic 3 · ONNX Runtime 1.23.1 CPU | Python 3.11.15, NumPy 2.2.6을 사용했습니다. 한국어 F2 4.920초, 영어 1.930초, 일본어 1.536초입니다. 화자 10종을 각각 생성했습니다. 빈 루트에서 기본 F2만 설치했고 별도 시험에서는 M2를 먼저 선택해 M2만 받았습니다. |
+| Earshot 1.0.0 · CPU | Python 3.12.13, NumPy 2.5.5와 Numba 0.68.1을 사용했습니다. `page/turn` 1.112초, `whoosh/soft` 0.398초, `lock/latch`와 영어 검색을 확인했습니다. |
+| ACE-Step 1.5 Turbo · acestep.cpp와 GGML Metal MTL0 | Q4_K_M Turbo, Q8_0 Qwen, BF16 VAE를 썼습니다. 무보컬 8·30·60·120초 결과는 요청 시간과 일치했습니다. 최종 60초 BGM은 8.45초, 120초 음악은 15.43초에 생성됐습니다. |
+| 보컬 · 위 세 모델과 5Hz 0.6B Q8_0 | 보컬부터 처음 설치하는 경우도 성공했습니다. 최종 한국어 30초 요청은 30.40초, 영어 10초 요청은 9.84초입니다. 가사·설명·언어·요청 길이를 플래너 출력과 대조했습니다. |
+
+소스 커밋, 가중치 리비전과 빌드 조건은 [설계 문서](SPEC.md#배포와-실행-환경)에 적었습니다. TTS는 44.1 kHz 모노 16비트, 효과음은 48 kHz 스테레오 24비트, 음악은 48 kHz 스테레오 16비트 PCM입니다.
+
+- 실제 도미노 영상 대본 11줄을 한 번 호출해 12.05초에 총 48.46초의 WAV 11개로 만들었습니다. 빈 줄이 있는 다른 대본은 1·3·4행에 해당하는 파일 세 개가 순서대로 나왔습니다. 한국어 120자를 넘는 한 문장도 한 파일로 합성했습니다.
+- 검토 폴더의 시험 WAV 58개를 FFmpeg로 끝까지 디코딩하고 macOS `afinfo`와 SoundFile로 형식, 길이, 유한한 신호와 진폭을 확인했습니다. 대표 파일 6개는 `afplay`로 음량을 0으로 두고 첫 0.15초의 재생 경로를 확인했습니다.
+- 최초 피아노에서 PCM 한계에 닿은 샘플 값이 19개 있었습니다. 고정한 [출력 코드](https://github.com/ServeurpersoCom/acestep.cpp/blob/973517be024ff8b6bbd50e0adc9e308ab2ed71b3/src/audio-io.h#L306-L354)의 상위 0.001% 절단을 해제하고 최대 음량을 −1 dBFS로 설정했습니다. 최종 음악 7개 모두 최대 −1.0004 dBFS로 한계에 닿은 값은 0개였습니다. 검토용 최종 파일은 `bgm.wav`, `warm-piano.wav`, `vocal.wav`, `vocal-en.wav`입니다.
+- 실제 청취에 의한 발음, 끝 음절, 효과음의 장면 적합성, 무보컬 여부와 가사 전달은 미검증입니다. 모든 언어 조합에 대한 음질을 보장하지 않습니다.
+
+## 실패와 복구
+
+- macOS `sandbox-exec -p '(version 1)(allow default)(deny network*)'`로 네트워크를 차단했습니다. 기본 루트에서 음성, 효과음, 음악과 보컬을 번갈아 생성했습니다. 기본 음성과 효과음은 별도 가상환경을 사용했습니다. 미설치 F3 요청은 세 번 재시도한 뒤 코드 3으로 끝났고 설치된 F2는 계속 사용할 수 있었습니다.
+- 다른 시험 루트에서 보컬 플래너 파일을 임시로 옮기고 네트워크를 차단했습니다. 보컬은 코드 3으로 종료하고 무보컬은 정상 생성했습니다. 이후 파일을 복원했습니다. 빌드 옵션이 바뀌었는데 CMake wheel 캐시가 없는 별도 루트에서는 오프라인 재빌드가 실패했습니다. 빌드 구성이 바뀐 업데이트는 처음 한 번 온라인 준비가 필요할 수 있습니다.
+- 실제 텍스트 인코더의 앞 1 MiB를 임시 파일로 두고 이어받았습니다. 서버가 HTTP 206으로 1,048,576~36,416,149바이트를 보냈으며 완성 파일의 SHA-256이 일치했습니다. 자동화 테스트에서는 중간에 끝난 응답, 범위 무시, 잘못된 해시와 공간 부족도 재현했습니다.
+- 같은 출력 경로에 두 프로세스가 동시 설치와 합성을 요청했습니다. 하나만 파일을 저장했고 나머지는 코드 2로 종료했습니다. 샌드박스가 쓰기를 차단한 경로는 코드 3을 반환했습니다. 잘못된 효과음 ID와 반영할 수 없는 잔향 조건은 코드 2를 반환했고, 후자는 후보 세 개를 제시했습니다. 실패 결과를 WAV로 남기지 않았습니다.
+- CLI 버전만 0.0.1.post1로 바꾼 임시 복사본을 별도 도구 환경에 설치했습니다. 세 엔진 모두 네트워크 없이 실행됐고 모델·런타임 파일 17,268개의 경로와 수정 시각이 그대로였습니다. 로컬 복사 원본 24개도 고정 해시와 일치했습니다. 이 시험 후 0.0.1로 되돌렸습니다.
+- `PYTHONPATH=src python3 -m unittest discover -s tests`로 네트워크를 쓰지 않는 테스트 13개를 실행했습니다. 전체 자동화와 실제 생성은 따로 검증했습니다. 대용량 파일과 사용자 대본은 Git에 포함하지 않습니다.

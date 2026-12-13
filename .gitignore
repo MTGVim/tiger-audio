@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+*.wav
+*.gguf
+*.onnx
+*.part
+.tigeraudio/
+.DS_Store
