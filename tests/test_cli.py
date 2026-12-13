@@ -170,8 +170,8 @@ class Contracts(Sandbox):
             ("sfx", "--set", "film", "--no-loop"),
             ("sfx", "--set", "film", "--n", "1"),
             ("sfx", "--sound", "page/turn", "--loop"),
-            ("music", "pop", "--duration", "7"),
-            ("music", "pop", "--duration", "121"),
+            ("music", "pop", "--duration", "0"),
+            ("music", "pop", "--duration", "601"),
             ("music", "pop", "--duration", "30", "--lang", "en"),
             ("music", "pop", "--duration", "30", "--lyrics-file", str(empty)),
         ]:
@@ -182,6 +182,15 @@ class Contracts(Sandbox):
                 self.assertEqual((code, data["error"]["code"]), (2, 2))
         self.assertFalse(self.home.exists())
         self.assertFalse(self.output.exists())
+
+    def test_music_accepts_both_duration_endpoints(self):
+        for seconds in (1, 600):
+            with self.subTest(seconds=seconds):
+                args = cli.parser().parse_args(
+                    ["music", "pop", "--duration", str(seconds), "-o", str(self.output)]
+                )
+                cli.validate(args)
+                self.assertEqual(args.duration, seconds)
 
     def test_doctor_read_only(self):
         with patch("tiger_audio.cli.supported", return_value=True):
@@ -231,6 +240,48 @@ class Contracts(Sandbox):
         self.assertEqual(
             json.loads((self.root / "request.json").read_text())["vocal_language"], "ko"
         )
+
+    def test_vocal_planner_codes_respect_only_the_synthesizer_limit(self):
+        lyrics = self.root / "lyrics.txt"
+        lyrics.write_text("바람이 불어", encoding="utf-8")
+        plan = self.root / "request0.json"
+        for seconds, count, kept in (
+            (1, 106, 106),
+            (30, 160, 160),
+            (600, 3000, 3000),
+            (600, 3101, 3000),
+        ):
+            with self.subTest(seconds=seconds, count=count):
+                args = cli.parser().parse_args(
+                    [
+                        "music",
+                        "folk",
+                        "--duration",
+                        str(seconds),
+                        "--lyrics-file",
+                        str(lyrics),
+                        "-o",
+                        str(self.output),
+                    ]
+                )
+                cli.validate(args)
+                codes = ["12"] * kept + ["34"] * (count - kept)
+
+                def run(command, **kwargs):
+                    if kwargs["stage"] == "보컬 계획":
+                        request = json.loads((self.root / "request.json").read_text())
+                        request["audio_codes"] = ",".join(codes)
+                        plan.write_text(json.dumps(request))
+                    else:
+                        request = json.loads(plan.read_text())
+                        self.assertEqual(request["duration"], seconds)
+                        self.assertEqual(request["lyrics"], "바람이 불어")
+                        self.assertEqual(len(request["audio_codes"].split(",")), kept)
+                        self.assertEqual(request["audio_codes"], ",".join(codes[:kept]))
+
+                with patch("tiger_audio.generate.run", side_effect=run):
+                    _, result = generate.music(Runtime("ace-step"), args, self.root)
+                self.assertEqual(result.get("planner_audio_codes_removed", 0), count - kept)
 
     def test_earshot_incomplete_match(self):
         response = {"summary": "not followed: tail", "also": ["a", "b", "c", "d"]}

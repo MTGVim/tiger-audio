@@ -13,6 +13,8 @@ from .runtime import PLANNER, SYNTH, Runtime, run
 DISCLOSURE = "이 음성은 AI로 합성되었습니다."
 ENGINES = {"tts": "supertonic", "sfx": "earshot", "music": "ace-step"}
 SFX_SETS = {"ui": 17, "game": 22, "arcade": 16, "film": 17}
+# The pinned ace-synth accepts 15,000 latent frames, five per planner code.
+MAX_PLANNER_AUDIO_CODES = 15_000 // 5
 
 
 def directory_output(args):
@@ -206,6 +208,11 @@ def music(rt, args, folder):
             for k in ("caption", "duration", "vocal_language", "lyrics")
         ):
             raise Failure("플래너가 요청 내용을 변경했습니다.", "가사와 언어를 확인하세요.", 4)
+        codes = (planned.get("audio_codes") or "").split(",")
+        if len(codes) > MAX_PLANNER_AUDIO_CODES:
+            planned["audio_codes"] = ",".join(codes[:MAX_PLANNER_AUDIO_CODES])
+            path.write_text(json.dumps(planned, ensure_ascii=False), encoding="utf-8")
+            result["planner_audio_codes_removed"] = len(codes) - MAX_PLANNER_AUDIO_CODES
     run(
         [rt.path / "ace-synth", *options, path],
         cwd=folder,

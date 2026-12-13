@@ -85,7 +85,7 @@ def parser():
     music.add_argument(
         "--lang", choices=VOCAL_LANGS, help="가사 언어 (기본 ko, --lyrics-file 전용)"
     )
-    music.add_argument("--duration", required=True, type=int, help="길이 (8~120초)")
+    music.add_argument("--duration", required=True, type=int, help="길이 (1~600초)")
     music.add_argument("--bpm", type=int, help="분당 박자 수 (20~300)")
     music.add_argument("--seed", type=int, help="난수 시드 (0~4294967295)")
     command("doctor", "설치와 파일 무결성 확인", "tiger-audio doctor --json")
@@ -120,8 +120,8 @@ def validate(args):
         if args.set and (args.n is not None or args.duration is not None or args.no_loop):
             invalid("--set은 --n, --duration, --no-loop와 함께 사용할 수 없습니다.")
     if args.command == "music":
-        if not 8 <= args.duration <= 120:
-            invalid("--duration 범위는 8~120초입니다.")
+        if not 1 <= args.duration <= 600:
+            invalid("--duration 범위는 1~600초입니다.")
         if args.bpm is not None and not 20 <= args.bpm <= 300:
             invalid("--bpm 범위는 20~300입니다.")
         if args.seed is not None and not 0 <= args.seed < 2**32:
