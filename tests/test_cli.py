@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -81,6 +82,7 @@ class Platforms(Sandbox):
             with patch("platform.system", return_value=system):
                 rt = Runtime("ace-step")
             self.assertIn(flag, rt.flags)
+            self.assertEqual("-DCMAKE_SKIP_RPATH=ON" in rt.flags, system == "Linux")
             for vocal in (False, True):
                 opts = ["--lyrics-file", str(lyrics)] if vocal else []
                 args = cli.parser().parse_args(
@@ -241,6 +243,21 @@ class Contracts(Sandbox):
                 self.output.write_bytes(self.output.read_bytes()[:-1])
             with self.assertRaises(ValueError):
                 generate.inspect_wav(self.output, "tts")
+
+    def test_music_rejects_large_dc_offset_per_channel(self):
+        for left, right in [(25773, 11931), (12000, -12000), (0, -20000), (0, 0)]:
+            with wave.open(str(self.output), "wb") as wav:
+                wav.setparams((2, 2, 48000, 0, "NONE", ""))
+                wav.writeframes(
+                    struct.pack("<hhhh", left + 50, right + 50, left - 50, right - 50) * 40000
+                )
+            if left or right:
+                with self.assertRaises(assets.Failure) as failed:
+                    generate.inspect_wav(self.output, "music")
+                self.assertEqual(failed.exception.code, 4)
+                self.assertIn("--seed", failed.exception.info["hint"])
+            else:
+                self.assertEqual(generate.inspect_wav(self.output, "music")["channels"], 2)
 
 
 class Response(io.BytesIO):

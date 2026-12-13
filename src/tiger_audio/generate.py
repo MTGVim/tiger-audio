@@ -167,11 +167,24 @@ def inspect_wav(path, command):
             raise ValueError("잘못된 WAV 형식입니다.")
         length = 0
         signal = False
+        totals = [0, 0]
         while block := stream.readframes(65536):
             length += len(block)
             signal = signal or any(block)
+            if command == "music":
+                # Both supported architectures store signed PCM16 little-endian.
+                samples = memoryview(block).cast("h")
+                for channel in range(2):
+                    totals[channel] += sum(samples[channel::2])
         if length != frames * channels * width or not signal:
             raise ValueError("잘렸거나 무음인 WAV입니다.")
+        # A failed synthesis can produce a near-constant offset even at -1 dBFS peak.
+        if command == "music" and max(map(abs, totals)) >= frames * 8192:
+            raise Failure(
+                "음악 신호의 중심이 크게 치우쳐 결과를 저장하지 않았습니다.",
+                "다른 --seed 값을 지정하거나 음악 설명을 바꿔 다시 실행하세요.",
+                4,
+            )
         return {"duration_seconds": frames / rate, "sample_rate": rate, "channels": channels}
 
 

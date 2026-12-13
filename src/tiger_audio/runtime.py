@@ -24,7 +24,13 @@ METAL_FLAGS = [
     "-DGGML_METAL=ON",
     "-DGGML_METAL_EMBED_LIBRARY=ON",
 ]
-CPU_FLAGS = ["-DGGML_CPU=ON", "-DGGML_NATIVE=ON", "-DGGML_METAL=OFF", "-DGGML_CUDA=OFF"]
+CPU_FLAGS = [
+    "-DGGML_CPU=ON",
+    "-DGGML_NATIVE=ON",
+    "-DGGML_METAL=OFF",
+    "-DGGML_CUDA=OFF",
+    "-DCMAKE_SKIP_RPATH=ON",
+]
 PLATFORMS = "macOS Apple Silicon 또는 Linux x86_64 (glibc 2.28 이상)"
 # The pinned CLI ignores request.peak_clip and clips the top 0.001% by default.
 # Normalize to the absolute peak with 1 dB of headroom before writing PCM.
@@ -282,11 +288,17 @@ for pin in sys.argv[2:]:
             raise Failure(
                 "macOS SDK가 필요합니다.", "xcode-select --install 실행 후 다시 시도하세요."
             )
-        if self.backend == "cpu" and not all(shutil.which(c) for c in ("cc", "c++", "make")):
-            raise Failure(
-                "음악 합성기를 빌드하려면 C/C++ 컴파일러와 make가 필요합니다.",
-                "Debian 또는 Ubuntu에서는 build-essential을 설치한 뒤 다시 실행하세요.",
-            )
+        compilers = []
+        if self.backend == "cpu":
+            # Prefer the system toolchain over unrelated cc wrappers on PATH.
+            cc = shutil.which("cc", path=os.defpath) or shutil.which("cc")
+            cxx = shutil.which("c++", path=os.defpath) or shutil.which("c++")
+            if not (cc and cxx and shutil.which("make")):
+                raise Failure(
+                    "음악 합성기를 빌드하려면 C/C++ 컴파일러와 make가 필요합니다.",
+                    "Debian 또는 Ubuntu에서는 build-essential을 설치한 뒤 다시 실행하세요.",
+                )
+            compilers = [f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}"]
         self.setup_python()
         progress(f"{label} 빌드 준비  " + ", ".join(missing))
         cmake = self.path / "venv/bin/cmake"
@@ -302,7 +314,16 @@ for pin in sys.argv[2:]:
             ggml = work / ("ggml-" + self.spec["ggml"])
             build = work / "build"
             run(
-                [cmake, "-S", source, "-B", build, *self.flags, f"-DGGML_SOURCE_DIR={ggml}"],
+                [
+                    cmake,
+                    "-S",
+                    source,
+                    "-B",
+                    build,
+                    *self.flags,
+                    *compilers,
+                    f"-DGGML_SOURCE_DIR={ggml}",
+                ],
                 env=self.env,
                 stage=f"{label} 빌드 설정",
             )
