@@ -91,3 +91,5 @@ tiger-audio tts "오늘의 소식입니다." -o news.wav --json
 Apple M4 Pro에서 한국어·영어·일본어 음성, 효과음, 무보컬 음악과 한국어·영어 가사 입력을 검증했습니다. 다른 언어의 품질과 다른 운영체제, CUDA 및 CPU 전용 음악 생성은 검증하지 않았습니다. [실행 기록](VERIFICATION.md) · [제품 설계](SPEC.md) · [제작 기록 조사](RESEARCH.md)
 
 자체 코드는 [MIT](LICENSE)입니다. 엔진과 모델에는 [각 배포처의 조건](THIRD_PARTY.md)이 적용됩니다. 개발용 테스트는 `PYTHONPATH=src python3 -m unittest discover -s tests`로 실행할 수 있습니다.
+
+저장소의 [문서 색인](docs/README.md)에서 아키텍처 결정과 그 근거를, [유지보수 지침](AGENTS.md)에서 변경할 코드와 검증 방법을 찾을 수 있습니다.
