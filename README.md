@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/tiger-audio.webp" alt="tiger-audio" width="360">
+  <img src="assets/tiger-audio.webp" alt="TigerAudio" width="460">
 </h1>
 
 Apple Silicon Mac과 Linux x86_64에서 음성, 효과음, 음악을 WAV 파일로 만듭니다. 한국어 내레이션은 F2 목소리로, 배경음악은 가사 없이 시작합니다. 처음 쓰는 엔진만 자동으로 설치하고 내 컴퓨터에서 합성합니다.
