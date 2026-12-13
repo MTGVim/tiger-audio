@@ -165,13 +165,20 @@ class Contracts(Sandbox):
             ("tts", "a", "--lang", "xx"),
             ("tts", "--file", str(empty)),
             ("sfx", "page", "--sound", "page/turn"),
+            ("sfx", "page", "--n", "13"),
+            ("sfx", "page", "--duration", "nan"),
+            ("sfx", "--set", "film", "--no-loop"),
+            ("sfx", "--set", "film", "--n", "1"),
+            ("sfx", "--sound", "page/turn", "--loop"),
             ("music", "pop", "--duration", "7"),
             ("music", "pop", "--duration", "121"),
             ("music", "pop", "--duration", "30", "--lang", "en"),
             ("music", "pop", "--duration", "30", "--lyrics-file", str(empty)),
         ]:
             with self.subTest(args=args):
-                code, data = self.invoke(*args, "-o", str(self.output))
+                with patch.object(Runtime, "prepare") as prepare:
+                    code, data = self.invoke(*args, "-o", str(self.output))
+                    prepare.assert_not_called()
                 self.assertEqual((code, data["error"]["code"]), (2, 2))
         self.assertFalse(self.home.exists())
         self.assertFalse(self.output.exists())
@@ -196,7 +203,9 @@ class Contracts(Sandbox):
         run.assert_called_once()
         jobs = json.loads(run.call_args.kwargs["stdin"])["jobs"]
         self.assertEqual(jobs[1]["rows"], [[3, "둘째. 셋째."]])
-        self.assertEqual([(p.name, i) for p, i in files], [("001.wav", 1), ("002.wav", 3)])
+        self.assertEqual(
+            [(p.name, details["line"]) for p, details in files], [("001.wav", 1), ("002.wav", 3)]
+        )
         self.assertEqual((info["voice"], info["lang"]), ("F2", "ko"))
 
     def test_planner_cannot_silently_fall_back(self):
@@ -232,6 +241,114 @@ class Contracts(Sandbox):
         ):
             generate.effect(Runtime("earshot"), args, self.root)
         self.assertEqual(error.exception.info["alternatives"], ["a", "b", "c"])
+
+    def test_effect_variants_are_verified_and_published_together(self):
+        output = self.root / "effects"
+
+        def render(command, *, cwd, **kwargs):
+            self.assertIn("--n", command)
+            self.assertIn("2", command)
+            names = ["effect_1.wav", "effect_2.wav"]
+            for name in names:
+                with wave.open(str(cwd / name), "wb") as wav:
+                    wav.setparams((1, 2, 48000, 0, "NONE", ""))
+                    wav.writeframes(b"\x01\x00" * 48000)
+            return json.dumps(
+                {
+                    "summary": "",
+                    "sound": "page/turn",
+                    "files": names,
+                    "takes": [
+                        {"file": name, "checks": {"ok": True}, "loop": False} for name in names
+                    ],
+                }
+            )
+
+        with (
+            patch.object(Runtime, "prepare"),
+            patch("tiger_audio.generate.run", side_effect=render),
+        ):
+            code, data = self.invoke("sfx", "--sound", "page/turn", "--n", "2", "-o", str(output))
+            self.assertEqual(code, 0, data)
+            self.assertEqual(
+                [Path(row["path"]).name for row in data["files"]], ["effect_1.wav", "effect_2.wav"]
+            )
+            self.assertEqual(
+                sorted(p.name for p in output.iterdir()), ["effect_1.wav", "effect_2.wav"]
+            )
+
+    def test_effect_rejects_a_conflicting_take_count_as_input_error(self):
+        response = {"summary": "", "takes": [{"file": "effect_1.wav"}, {"file": "effect_2.wav"}]}
+        with (
+            patch.object(Runtime, "prepare"),
+            patch("tiger_audio.generate.run", return_value=json.dumps(response)),
+        ):
+            code, data = self.invoke("sfx", "two variations of rain", "-o", str(self.output))
+        self.assertEqual(code, 2, data)
+        self.assertIn("--n", data["error"]["hint"])
+        self.assertFalse(self.output.exists())
+
+    def test_effect_returns_audit_warning_and_recovery_on_failure(self):
+        response = {
+            "summary": "",
+            "files": ["effect.wav"],
+            "sound": "rain/leaves",
+            "takes": [
+                {
+                    "file": "effect.wav",
+                    "checks": {
+                        "ok": False,
+                        "warnings": [{"code": "click", "msg": "audible click"}],
+                    },
+                }
+            ],
+        }
+
+        def render(command, *, cwd, **kwargs):
+            (cwd / "effect.wav").touch()
+            return json.dumps(response)
+
+        with (
+            patch.object(Runtime, "prepare"),
+            patch("tiger_audio.generate.run", side_effect=render),
+        ):
+            code, data = self.invoke("sfx", "--sound", "rain/leaves", "-o", str(self.output))
+        self.assertEqual(code, 4, data)
+        self.assertIn("audible click", data["error"]["message"])
+        self.assertIn("효과음 ID", data["error"]["hint"])
+        self.assertFalse(self.output.exists())
+
+    def test_effect_rejects_unfulfilled_duration_and_loop(self):
+        def render(command, *, cwd, **kwargs):
+            self.assertEqual(command[-2:], ["--", "rain loop"])
+            self.assertEqual(command[command.index("--dur") + 1], "2.0")
+            with wave.open(str(cwd / "effect.wav"), "wb") as wav:
+                wav.setparams((1, 2, 48000, 0, "NONE", ""))
+                wav.writeframes(b"\x01\x00" * 48000)
+            return json.dumps(
+                {
+                    "summary": "",
+                    "sound": "weather/rain",
+                    "files": ["effect.wav"],
+                    "takes": [{"file": "effect.wav", "checks": {"ok": True}, "loop": loops}],
+                }
+            )
+
+        with (
+            patch.object(Runtime, "prepare"),
+            patch("tiger_audio.generate.run", side_effect=render),
+        ):
+            for loops in (False, True):
+                code, data = self.invoke(
+                    "sfx", "rain", "--loop", "--duration", "2", "-o", str(self.output)
+                )
+                self.assertEqual(code, 2, data)
+                if loops:
+                    self.assertIn("2초", data["error"]["message"])
+                    self.assertIn("1.000초", data["error"]["message"])
+                else:
+                    self.assertIn("반복", data["error"]["message"])
+                self.assertFalse(self.output.exists())
 
     def test_reject_silence_and_truncation(self):
         for raw in (bytes(8), b"\x01\x00" * 4):

@@ -71,9 +71,15 @@ tiger-audio tts --file narration.txt --split -o clips --json
 tiger-audio sfx "page turn" -o turn.wav
 tiger-audio sfx --sound page/turn -o paper.wav
 tiger-audio sfx --sound lock/latch -o latch.wav
+tiger-audio sfx "rain" --loop --duration 20 -o rain.wav
+tiger-audio sfx --sound page/turn --n 3 -o page-variations
+tiger-audio sfx --set film -o film-effects --json
 ```
 
 Earshot은 영어 설명과 가까운 카탈로그 항목을 찾아 합성합니다. 선택된 ID를 확인하고 같은 소리를 다시 요청할 때 `--sound`를 쓰세요. 반영할 수 없는 조건이 있으면 파일을 저장하지 않고 누락된 조건과 가능한 후보를 알려 줍니다.
+
+- `--loop`는 영어 설명으로 반복 재생할 효과음을 요청합니다. `--no-loop`는 한 번만 재생하도록 요청합니다. `--duration`으로 길이를 지정하면 실제 길이가 요청과 0.1초 넘게 차이 나는 결과는 저장하지 않습니다.
+- `--n`은 변형 수(1~12)입니다. 두 개 이상이면 새 폴더를 지정하세요. `--set`은 `ui`, `game`, `arcade`, `film` 중 하나를 새 폴더에 만들고 `manifest.json`을 함께 저장합니다.
 
 ## 음악과 보컬
 

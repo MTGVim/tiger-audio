@@ -7,7 +7,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 
 from .assets import Failure, progress, valid
-from .generate import DISCLOSURE, generate
+from .generate import DISCLOSURE, SFX_SETS, directory_output, generate
 from .runtime import ENGINES, PLANNER, PLATFORMS, Runtime, home, supported
 
 TTS_LANGS = "ar bg cs da de el en es et fi fr hi hr hu id it ja ko lt lv nl pl pt ro ru sk sl sv tr uk vi".split()
@@ -40,7 +40,11 @@ def parser():
         sub.add_argument("--json", action="store_true", help="표준 출력에 JSON 객체 하나를 씁니다.")
         if name != "doctor":
             sub.add_argument(
-                "-o", "--output", required=True, type=Path, help="새 WAV 경로 (분할 시 새 폴더)"
+                "-o",
+                "--output",
+                required=True,
+                type=Path,
+                help="새 WAV 경로 (분할·여러 변형·세트는 새 폴더)",
             )
         return sub
 
@@ -61,10 +65,16 @@ def parser():
     )
     tts.add_argument("--voice", choices=VOICES, default="F2", help="화자 (기본 F2)")
     tts.add_argument("--lang", choices=TTS_LANGS, default="ko", help="읽을 언어 (기본 ko)")
-    sfx = command("sfx", "효과음 한 개 생성", "tiger-audio sfx --sound page/turn -o page.wav")
+    sfx = command("sfx", "효과음 및 세트 생성", "tiger-audio sfx --sound page/turn -o page.wav")
     source = sfx.add_mutually_exclusive_group(required=True)
     source.add_argument("text", nargs="?", help='영어 설명 (예: "page turn")')
     source.add_argument("--sound", help="카탈로그 ID (예: lock/latch)")
+    source.add_argument("--set", choices=SFX_SETS, help="기본 효과음 세트")
+    sfx.add_argument("--n", type=int, help="변형 수 (1~12, 기본 1)")
+    sfx.add_argument("--duration", type=float, help="효과음의 목표 길이 (초, 최대 120)")
+    loop = sfx.add_mutually_exclusive_group()
+    loop.add_argument("--loop", action="store_true", help="설명으로 반복 재생할 소리를 요청")
+    loop.add_argument("--no-loop", action="store_true", help="한 번만 재생할 소리를 요청")
     music = command(
         "music",
         "무보컬 음악 또는 가사가 있는 노래 생성",
@@ -93,13 +103,22 @@ def validate(args):
     args.output = args.output.expanduser().absolute()
     if args.output.exists() or args.output.is_symlink():
         invalid(f"출력 경로가 이미 있습니다. {args.output}")
-    if not getattr(args, "split", False) and args.output.suffix.lower() != ".wav":
+    if not directory_output(args) and args.output.suffix.lower() != ".wav":
         invalid("출력 파일의 확장자는 .wav여야 합니다.")
     if args.command == "tts":
         if args.split and not args.file:
             invalid("--split에는 --file이 필요합니다.")
         if args.file:
             args.text = read_text(args.file)
+    if args.command == "sfx":
+        if args.n is not None and not 1 <= args.n <= 12:
+            invalid("--n 범위는 1~12입니다.")
+        if args.duration is not None and not 0 < args.duration <= 120:
+            invalid("--duration은 0초 초과 120초 이하여야 합니다.")
+        if args.loop and not (args.text or "").strip():
+            invalid("--loop에는 영어 설명이 필요합니다.")
+        if args.set and (args.n is not None or args.duration is not None or args.no_loop):
+            invalid("--set은 --n, --duration, --no-loop와 함께 사용할 수 없습니다.")
     if args.command == "music":
         if not 8 <= args.duration <= 120:
             invalid("--duration 범위는 8~120초입니다.")
@@ -115,7 +134,7 @@ def validate(args):
             args.lyrics = read_text(args.lyrics_file).strip()
             if not args.lyrics or args.lyrics == "[Instrumental]":
                 invalid("보컬곡 가사가 비어 있습니다.")
-    if not (args.text or getattr(args, "sound", "") or "").strip():
+    if not (args.text or getattr(args, "sound", None) or getattr(args, "set", None) or "").strip():
         invalid("입력이 비어 있습니다.")
 
 

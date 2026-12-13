@@ -12,6 +12,13 @@ from .runtime import PLANNER, SYNTH, Runtime, run
 
 DISCLOSURE = "이 음성은 AI로 합성되었습니다."
 ENGINES = {"tts": "supertonic", "sfx": "earshot", "music": "ace-step"}
+SFX_SETS = {"ui": 17, "game": 22, "arcade": 16, "film": 17}
+
+
+def directory_output(args):
+    if args.command == "sfx":
+        return bool(args.set or (args.n is not None and args.n > 1))
+    return getattr(args, "split", False)
 
 
 def speech(rt, args, folder):
@@ -36,7 +43,9 @@ def speech(rt, args, folder):
         timeout=max(300, len(args.text) * 2),
     )
     progress(DISCLOSURE + " 사용 시 합성 사실을 표시하세요.")
-    return [(Path(job["path"]), job["rows"][0][0] if args.split else None) for job in jobs], {
+    return [
+        (Path(job["path"]), {"line": job["rows"][0][0]} if args.split else {}) for job in jobs
+    ], {
         "voice": args.voice,
         "lang": args.lang,
         "disclosure": DISCLOSURE,
@@ -44,8 +53,19 @@ def speech(rt, args, folder):
 
 
 def effect(rt, args, folder):
-    command = [rt.python, "-IB", "-m", "earshot", "make", "--json", "--n", "1", "-o", "effect.wav"]
-    command.extend(["--sound", args.sound] if args.sound else ["--", args.text])
+    command = [rt.python, "-IB", "-m", "earshot", "make", "--json"]
+    if args.set:
+        command += ["--set", args.set, "--format", "wav", "-o", "."]
+    else:
+        command += ["--n", str(args.n or 1), "-o", "effect.wav"]
+        if args.duration is not None:
+            command += ["--dur", str(args.duration)]
+        if args.no_loop:
+            command.append("--no-loop")
+        if args.sound:
+            command += ["--sound", args.sound]
+        else:
+            command += ["--", args.text + (" loop" if args.loop else "")]
     try:
         response = json.loads(run(command, cwd=folder, env=rt.env, stage="효과음 합성", code=4))
     except Failure as exc:
@@ -72,10 +92,54 @@ def effect(rt, args, folder):
         raise Failure(
             summary, "설명을 줄이거나 --sound ID로 다시 시도하세요.", 2, response.get("also")
         )
-    takes = response["takes"]
-    if len(takes) != 1 or not takes[0]["checks"]["ok"]:
-        raise Failure("Earshot 출력 검사 실패", "다른 효과음 ID를 선택하세요.", 4)
-    return [(folder / "effect.wav", None)], {"sound": response["sound"]}
+    rows = response["sounds" if args.set else "takes"]
+    names = [row["file"] for row in rows]
+    count = SFX_SETS[args.set] if args.set else (args.n or 1)
+    if args.text and len(names) != count:
+        raise Failure(
+            f"요청한 변형 수({count}개)와 생성된 변형 수({len(names)}개)가 다릅니다.",
+            "영어 설명의 변형 수를 빼고 --n으로 지정하거나 --sound ID를 사용하세요.",
+            2,
+        )
+    if (
+        len(names) != count
+        or len(set(names)) != count
+        or set(names) != {Path(name).name for name in response["files"]}
+        or any(Path(name).name != name or Path(name).suffix != ".wav" for name in names)
+    ):
+        raise ValueError(f"Earshot에서 예상한 WAV {count}개를 받지 못했습니다.")
+    expected = set(names)
+    if args.set:
+        manifest = folder / "manifest.json"
+        if manifest.is_symlink() or json.loads(manifest.read_bytes())["sounds"] != rows:
+            raise ValueError("Earshot 세트 목록이 출력 파일과 일치하지 않습니다.")
+        expected.add(manifest.name)
+        info = {"set": args.set, "manifest": str(args.output / manifest.name)}
+    else:
+        info = {"sound": response["sound"]}
+    if {path.name for path in folder.iterdir()} != expected:
+        raise ValueError("Earshot 출력 폴더의 파일이 목록과 일치하지 않습니다.")
+    outputs = []
+    for name, row in zip(names, rows):
+        checks = {"ok": row["ok"]} if args.set else row["checks"]
+        if checks["ok"] is not True:
+            warnings = "; ".join(warning["msg"] for warning in checks.get("warnings", ()))
+            message = f"Earshot 출력 검사 실패 ({name})"
+            if warnings:
+                message += f": {warnings}"
+            raise Failure(message, "다른 효과음 ID나 세트를 선택하세요.", 4)
+        loop = row.get("loop", False)
+        if (args.loop and not loop) or (args.no_loop and loop):
+            raise Failure(
+                f"요청한 반복 조건을 적용하지 못했습니다. {name}",
+                "반복을 지원하는 효과음 설명을 사용하세요.",
+                2,
+            )
+        details = {"loop": loop, "sound": row["sound"] if args.set else response["sound"]}
+        if "lufs_max" in row:
+            details["earshot_lufs_max"] = row["lufs_max"]
+        outputs.append((folder / name, details))
+    return outputs, info
 
 
 def music(rt, args, folder):
@@ -149,10 +213,10 @@ def music(rt, args, folder):
         code=4,
         timeout=timeout,
     )
-    return [(folder / (path.stem + "0.wav"), None)], result
+    return [(folder / (path.stem + "0.wav"), {})], result
 
 
-def inspect_wav(path, command):
+def inspect_wav(path, command, *, loop=False):
     if path.is_symlink() or not path.is_file():
         raise ValueError("출력 파일이 없습니다.")
     with wave.open(str(path), "rb") as stream:
@@ -166,9 +230,14 @@ def inspect_wav(path, command):
         if not ok or frames == 0:
             raise ValueError("잘못된 WAV 형식입니다.")
         length = 0
+        first = b""
         signal = False
         totals = [0, 0]
         while block := stream.readframes(65536):
+            if loop:
+                if not first:
+                    first = block[: channels * width]
+                last = block[-channels * width :]
             length += len(block)
             signal = signal or any(block)
             if command == "music":
@@ -185,7 +254,16 @@ def inspect_wav(path, command):
                 "다른 --seed 값을 지정하거나 음악 설명을 바꿔 다시 실행하세요.",
                 4,
             )
-        return {"duration_seconds": frames / rate, "sample_rate": rate, "channels": channels}
+        metadata = {"duration_seconds": frames / rate, "sample_rate": rate, "channels": channels}
+    if loop:
+        metadata["loop_boundary_delta"] = max(
+            abs(
+                int.from_bytes(first[i : i + width], "little", signed=True)
+                - int.from_bytes(last[i : i + width], "little", signed=True)
+            )
+            for i in range(0, channels * width, width)
+        ) / (1 << (width * 8 - 1))
+    return metadata
 
 
 def publish(source, destination):
@@ -214,18 +292,24 @@ def generate(args):
         try:
             outputs, info = handler(rt, args, folder)
             files = []
-            for path, line in outputs:
-                metadata = inspect_wav(path, args.command)
-                final = destination
-                if line is not None:
-                    metadata["line"] = line
-                    final = destination / path.name
-                files.append({"path": str(final), **metadata})
+            for path, details in outputs:
+                metadata = inspect_wav(path, args.command, loop=details.get("loop", False))
+                if args.command == "sfx" and args.duration is not None:
+                    duration = metadata["duration_seconds"]
+                    if abs(duration - args.duration) > 0.1:
+                        raise Failure(
+                            f"효과음 길이가 요청한 {args.duration:g}초와 다릅니다. "
+                            f"{path.name}의 길이는 {duration:.3f}초입니다.",
+                            "길이 조절을 지원하는 효과음을 선택하세요.",
+                            2,
+                        )
+                final = destination / path.name if directory_output(args) else destination
+                files.append({"path": str(final), **metadata, **details})
         except (OSError, ValueError, wave.Error, KeyError, EOFError, TypeError) as exc:
             raise Failure(
                 f"{rt.name} 출력 검사 실패 ({exc})", "입력과 런타임을 확인하세요.", 4
             ) from exc
-        publish(folder if getattr(args, "split", False) else outputs[0][0], destination)
+        publish(folder if directory_output(args) else outputs[0][0], destination)
     if "model" in rt.spec:
         info["model_revision"] = rt.spec["model"]
     return {

@@ -42,9 +42,9 @@ tiger-audio tts --file narration.txt --split -o clips --json
 
 ### 효과음
 
-영어 설명 하나 또는 `--sound ID` 하나를 받습니다. 설명은 Earshot의 카탈로그 검색어입니다. 영문 설명과 정확한 ID의 예를 도움말에 제공합니다. 엔진은 한 번에 하나의 WAV를 만듭니다.
+영어 설명, 카탈로그 ID(`--sound`) 또는 기본 세트(`--set ui|game|arcade|film`)를 받습니다. 단일 효과음은 새 WAV 경로에 저장하고, `--n`으로 2~12개 변형을 요청하거나 세트를 만들면 새 폴더에 전체 결과를 저장합니다. 세트에는 `manifest.json`을 포함합니다.
 
-격리된 Python으로 `-IB -m earshot make --json --n 1 -o effect.wav`를 호출합니다. 옵션 뒤에 `--`와 설명을 전달하거나 `--sound`로 ID를 지정합니다. 선택된 ID와 실제 길이를 반환합니다. 엔진의 검사 실패, 미인식 단어, 빠진 요구 조건, 모호한 매칭은 성공으로 처리하지 않습니다. 요청을 줄이거나 후보 ID를 지정할 수 있게 원인과 엔진이 반환한 후보를 최대 세 개까지 표시합니다. 임의 대체음은 저장하지 않습니다.
+격리된 Python에서 Earshot을 실행합니다. `--duration`은 0초 초과 120초 이하이며 결과 WAV의 실측 길이 오차를 0.1초까지 허용합니다. `--loop`는 영어 설명에 반복 조건을 전달하고 결과에서 반복 여부를 확인합니다. `--no-loop`는 한 번 재생하는 결과를 요청합니다. 입력에서 확인할 수 있는 오류는 설치 전에 검사합니다. Earshot 검사 실패, 미인식 단어, 누락 조건과 모호한 매칭은 원인과 가능한 후보를 반환합니다.
 
 ### 배경음악과 보컬곡
 
@@ -83,12 +83,12 @@ Linux에서는 짧은 보컬곡을 계획할 때 메모리를 아끼기 위해 �
   "backend": "cpu",
   "sound": "page/turn",
   "files": [
-    {"path": "/work/page.wav", "duration_seconds": 1.1123125, "sample_rate": 48000, "channels": 2}
+    {"path": "/work/page.wav", "duration_seconds": 1.1123125, "sample_rate": 48000, "channels": 2, "sound": "page/turn", "loop": false}
   ]
 }
 ```
 
-경로는 절대 경로입니다. 음성에는 `voice`, `lang`, `disclosure`와 분할 시 파일별 `line`을 추가합니다. 음악에는 `seed`, `requested_seconds`, 요청 모드 `mode`(`instrumental` 또는 `vocal`)를 넣고 보컬곡에만 `lang`을 추가합니다. 실패 시 `error` 객체에 `code`, `message`, `hint`를 담고 효과음 후보가 있으면 `alternatives`를 추가합니다.
+경로는 절대 경로입니다. 효과음의 파일 항목에는 디자인 ID와 반복 여부를 기록하고 반복 WAV에는 정규화한 시작·끝 샘플 차이도 기록합니다. 세트는 `set`과 `manifest` 경로를 반환합니다. 음성에는 `voice`, `lang`, `disclosure`와 분할 시 파일별 `line`을 추가합니다. 음악에는 `seed`, `requested_seconds`, 요청 모드 `mode`(`instrumental` 또는 `vocal`)를 넣고 보컬곡에만 `lang`을 추가합니다. 실패 시 `error` 객체에 `code`, `message`, `hint`를 담고 효과음 후보가 있으면 `alternatives`를 추가합니다.
 
 | 종료 코드 | 의미와 복구 |
 |---|---|
