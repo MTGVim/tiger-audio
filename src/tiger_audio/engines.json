@@ -200,6 +200,71 @@
       }
     }
   },
+  "pulip": {
+    "watch": "examples",
+    "checked_on": "2026-12-24",
+    "revision": "947fe318e2e0fe24c64dd33b3a66f301e7a6df78",
+    "model": "v1.0.0",
+    "python": "3.11.15",
+    "wheels": {
+      "numpy==2.2.6": {
+        "url": "https://files.pythonhosted.org/packages/b3/2b/64e1affc7972decb74c9e29e5649fac940514910960ba25cd9af4488b66c/numpy-2.2.6-cp311-cp311-macosx_11_0_arm64.whl",
+        "bytes": 14406743,
+        "sha256": "c820a93b0255bc360f53eca31a0e676fd1101f673dda8da93454a12e23fc5f7a"
+      },
+      "onnxruntime==1.23.1": {
+        "url": "https://files.pythonhosted.org/packages/8a/61/ee52bb2c9402cd1a0d550fc65b826c174f8eed49677dd3833ac1bfc0e35a/onnxruntime-1.23.1-cp311-cp311-macosx_13_0_arm64.whl",
+        "bytes": 17194265,
+        "sha256": "9ba6e52fb7bc2758a61d1e421d060cf71d5e4259f95ea8a6f72320ae4415f229"
+      }
+    },
+    "linux_wheels": {
+      "numpy==2.2.6": {
+        "url": "https://files.pythonhosted.org/packages/b3/dd/2238b898e51bd6d389b7389ffb20d7f4c10066d80351187ec8e303a5a475/numpy-2.2.6-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "bytes": 16821570,
+        "sha256": "ba10f8411898fc418a521833e014a77d3ca01c15b0c6cdcce6a0d2897e6dbbdf"
+      },
+      "onnxruntime==1.23.1": {
+        "url": "https://files.pythonhosted.org/packages/38/47/083847220c4a429e272ce9407bc8c47fa77b62e0c787ef2cc94fe9776c1b/onnxruntime-1.23.1-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "bytes": 17368047,
+        "sha256": "61139a29d536b71db6045c75462e593a53feecc19756dc222531971cd08e5efe"
+      }
+    },
+    "runtime": {
+      "infer_python.py": {
+        "url": "https://raw.githubusercontent.com/heavyrain39/PulipTTS/947fe318e2e0fe24c64dd33b3a66f301e7a6df78/examples/infer_python.py",
+        "bytes": 3221,
+        "sha256": "bfc54adf6e69cc8a52bb166309dc9398005001d45e20f7cfa53c398e0183d667"
+      },
+      "korean_g2p.py": {
+        "url": "https://raw.githubusercontent.com/heavyrain39/PulipTTS/947fe318e2e0fe24c64dd33b3a66f301e7a6df78/examples/korean_g2p.py",
+        "bytes": 12623,
+        "sha256": "3777910fe768c6479ea6470fa76045e7537773aa8f2a7fdacc032027296c2389"
+      },
+      "korean_g2p_dict.json": {
+        "url": "https://raw.githubusercontent.com/heavyrain39/PulipTTS/947fe318e2e0fe24c64dd33b3a66f301e7a6df78/examples/korean_g2p_dict.json",
+        "bytes": 30761,
+        "sha256": "5c4028acb7e939ba74ff3f0fea65cca0fc1b4703a5df83317098313673a6e903"
+      },
+      "LICENSE": {
+        "url": "https://raw.githubusercontent.com/heavyrain39/PulipTTS/947fe318e2e0fe24c64dd33b3a66f301e7a6df78/LICENSE",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "NOTICE": {
+        "url": "https://raw.githubusercontent.com/heavyrain39/PulipTTS/947fe318e2e0fe24c64dd33b3a66f301e7a6df78/NOTICE",
+        "bytes": 672,
+        "sha256": "f3bf0ca4e022090d200a98c15e51fd83156a87e93635960969fc7370b75014a5"
+      }
+    },
+    "files": {
+      "pulip-tts-v1.0.0-int8.onnx": {
+        "url": "https://github.com/heavyrain39/PulipTTS/releases/download/v1.0.0/pulip-tts-v1.0.0-int8.onnx",
+        "bytes": 8603788,
+        "sha256": "b3c7a7da0675a85e1a6c1ebdcfd43598cdd7cd336beacd3c941806b3db2389ad"
+      }
+    }
+  },
   "earshot": {
     "watch": "earshot",
     "checked_on": "2026-12-24",

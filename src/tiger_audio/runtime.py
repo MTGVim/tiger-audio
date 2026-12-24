@@ -304,6 +304,7 @@ for pin in sys.argv[2:]:
             run([*install, "--no-build-isolation", src], env=self.env, stage="Earshot 설치")
         imports = {
             "supertonic": "onnxruntime, numpy, soundfile",
+            "pulip": "onnxruntime, numpy",
             "earshot": "earshot, scipy, numba, soxr, soundfile",
             "ace-step": "cmake",
             "voxcpm2": "cmake",
@@ -428,7 +429,7 @@ for pin in sys.argv[2:]:
                 self.build(vocal)
             else:
                 self.setup_python()
-                if self.name == "supertonic":
+                if self.name in ("supertonic", "pulip"):
                     for name, asset in self.spec["runtime"].items():
                         fetch(asset, self.path / name)
             self.ensure_models(voice, vocal)

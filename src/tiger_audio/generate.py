@@ -20,6 +20,7 @@ MAX_PLANNER_AUDIO_CODES = 15_000 // 5
 VOXCPM_STEP_FRAMES = 7_680
 VOXCPM_RATE = 48_000
 VOXCPM_CHARS = 120
+SPEECH_RATES = {"supertonic": 44_100, "pulip": 24_000, "voxcpm2": VOXCPM_RATE}
 
 
 def directory_output(args):
@@ -63,6 +64,33 @@ def speech(rt, args, folder):
         "lang": args.lang,
         "disclosure": DISCLOSURE,
     }
+
+
+def game_speech(rt, args, folder):
+    tuning = {name: getattr(args, name) for name in ("speed", "pitch", "pitch_range", "pause")}
+    jobs = script_jobs(args, folder)
+    request = {
+        "code": str(rt.path),
+        "model": str(rt.models / next(iter(rt.spec["files"]))),
+        "voice": args.voice,
+        "tuning": tuning,
+        "jobs": jobs,
+    }
+    unread = json.loads(
+        run(
+            [rt.python, "-IB", Path(__file__).with_name("pulip.py")],
+            env=rt.env,
+            stdin=json.dumps(request),
+            stage="음성 합성",
+            code=4,
+            timeout=max(300, len(args.text) * 2),
+        )
+    )
+    info = {"voice": args.voice, "lang": "ko", **tuning, "disclosure": DISCLOSURE}
+    if unread:
+        info["respell"] = unread
+        progress("철자로 읽거나 빠뜨린 말이 있습니다. 한글로 적어 주세요.  " + ", ".join(unread))
+    return speech_outputs(args, jobs), info
 
 
 def phrases(text, limit=VOXCPM_CHARS):
@@ -397,11 +425,11 @@ def generate(args):
     rt = Runtime(engine)
     handler = {
         "supertonic": speech,
+        "pulip": game_speech,
         "voxcpm2": acted_speech,
         "ace-step": music,
         "earshot": effect,
     }[engine]
-    speech_rate = VOXCPM_RATE if engine == "voxcpm2" else 44100
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".tiger-") as tmp:
         rt.prepare(getattr(args, "voice", None), bool(getattr(args, "lyrics", None)))
         progress(f"{rt.name}  생성 중")
@@ -411,7 +439,10 @@ def generate(args):
             files = []
             for path, details in outputs:
                 metadata = inspect_wav(
-                    path, args.command, loop=details.get("loop", False), rate=speech_rate
+                    path,
+                    args.command,
+                    loop=details.get("loop", False),
+                    rate=SPEECH_RATES.get(engine),
                 )
                 if args.command == "sfx" and args.duration is not None:
                     duration = metadata["duration_seconds"]

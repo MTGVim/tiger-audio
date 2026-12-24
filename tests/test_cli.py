@@ -7,11 +7,12 @@ from pathlib import Path
 import signal
 import struct
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import wave
 
-from tiger_audio import assets, cli, generate, runtime
+from tiger_audio import assets, cli, generate, pulip, runtime
 from tiger_audio.runtime import PLANNER, Runtime
 
 
@@ -166,6 +167,16 @@ class Contracts(Sandbox):
             ("tts", "--file", str(empty)),
             ("tts", "a", "--style", "밝은 목소리"),
             ("tts", "a", "--seed", "1"),
+            ("tts", "a", "--voice", "baram"),
+            ("tts", "a", "--engine", "pulip", "--voice", "F2"),
+            ("tts", "a", "--engine", "pulip", "--lang", "en"),
+            ("tts", "a", "--engine", "pulip", "--style", "밝게"),
+            ("tts", "a", "--engine", "pulip", "--speed", "1.4"),
+            ("tts", "a", "--engine", "pulip", "--pitch", "-3.5"),
+            ("tts", "a", "--engine", "pulip", "--pitch-range", "nan"),
+            ("tts", "a", "--engine", "pulip", "--pause", "0"),
+            ("tts", "a", "--speed", "1.1"),
+            ("tts", "a", "--engine", "voxcpm2", "--style", "밝게", "--pitch", "0"),
             ("tts", "a", "--engine", "voxcpm2"),
             ("tts", "a", "--engine", "voxcpm2", "--style", "밝게", "--voice", "F2"),
             ("tts", "a", "--engine", "voxcpm2", "--style", "밝게", "--lang", "ko"),
@@ -209,6 +220,10 @@ class Contracts(Sandbox):
             self.assertRegex(engine["checked_on"], r"^\d{4}-\d{2}-\d{2}$", name)
             self.assertTrue(runtime.ENGINES[name].get("held", {"reason": "x"})["reason"])
             self.assertEqual(engine["sources"][0]["revision"], engine["revision"])
+        code, model = data["engines"]["pulip"]["sources"]
+        self.assertEqual((code["kind"], code["path"]), ("git", "examples"))
+        self.assertEqual((model["kind"], model["version"]), ("github-release", "1.0.0"))
+        self.assertRegex("v1.1.0", model["tag"])
         acting = data["engines"]["voxcpm2"]["sources"]
         self.assertEqual(
             [source["kind"] for source in acting], ["git", "huggingface", "huggingface"]
@@ -448,6 +463,50 @@ class Contracts(Sandbox):
                 self.assertIn("--seed", failed.exception.info["hint"])
             else:
                 self.assertEqual(generate.inspect_wav(self.output, "music")["channels"], 2)
+
+
+class GameSpeech(Sandbox):
+    def test_respelling_is_reported(self):
+        args = cli.parser().parse_args(
+            ["tts", "안녕 tiger", "--engine", "pulip", "--pitch", "-3", "-o", str(self.output)]
+        )
+        cli.validate(args)
+        with patch("tiger_audio.generate.run", return_value='["tiger"]\n') as run:
+            files, info = generate.game_speech(Runtime("pulip"), args, self.root)
+        request = json.loads(run.call_args.kwargs["stdin"])
+        self.assertEqual((request["voice"], len(files)), ("baram", 1))
+        tuning = {"speed": 1.0, "pitch": -3.0, "pitch_range": 1.0, "pause": 0.22}
+        self.assertEqual(request["tuning"], tuning)
+        self.assertEqual({name: info[name] for name in tuning}, tuning)
+        self.assertEqual(info["respell"], ["tiger"])
+
+    def test_numbers_before_counters(self):
+        g2p = SimpleNamespace(_number=lambda number: f"<{number}>")
+        for text, expected in [
+            ("100명", "<100>명"),
+            ("1,500 명", "<1,500> 명"),
+            ("2.5개", "<2.5>개"),
+            ("5개월", "<5>개월"),
+            ("10달러", "<10>달러"),
+            ("3명과 24시간", "3명과 24시간"),
+            ("100원", "100원"),
+            ("10:30시", "10:30시"),
+        ]:
+            self.assertEqual(pulip.counted(text, g2p), expected)
+
+    def test_only_unknown_words_are_collected(self):
+        letters = {"A": "에이", "B": "비", "H": "에이치", "I": "아이"}
+        g2p = SimpleNamespace(
+            LETTER_KO=letters,
+            _english=lambda word: (
+                "하이" if word == "hi" else "".join(letters.get(c, "") for c in word.upper())
+            ),
+        )
+        found = []
+        pulip.watch_words(g2p, found)
+        for word in ("hi", "AI", "v", "aba", "H100"):
+            g2p._english(word)
+        self.assertEqual(found, ["aba", "H100"])
 
 
 class ActedSpeech(Sandbox):

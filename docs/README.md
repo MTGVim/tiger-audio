@@ -22,6 +22,7 @@
 | 0002 | [모델 리비전과 런타임 키를 분리합니다.](adr/0002-asset-reuse.md) |
 | 0003 | [Apple Silicon에서 음악은 Metal로 합성하고 보컬에만 플래너를 사용합니다.](adr/0003-ace-step-metal.md) |
 | 0004 | [연기하는 목소리는 VoxCPM2 4비트 모델로 만들고 기본 음성은 Supertonic으로 유지합니다.](adr/0004-voxcpm2-acting.md) |
+| 0005 | [게임 대사는 원본 저장소에서 고정한 PulipTTS로 만듭니다.](adr/0005-puliptts-game-lines.md) |
 
 ## 결정 기록 관리
 

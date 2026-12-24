@@ -40,6 +40,15 @@ tiger-audio tts --file narration.txt --split -o clips --json
 - 각 조각에서 반환된 길이까지만 사용합니다. 한 문장을 나눈 조각 사이에는 0.3초를 둡니다. 문장 앞 무음을 정리할 때 첫 발음 앞에 최대 40ms를 남깁니다. 원고의 숫자와 고유명사는 입력대로 전달합니다. 44.1 kHz 모노 PCM 16비트로 저장합니다.
 - `이 음성은 AI로 합성되었습니다.`라는 고지와 결과 사용 시 이를 명시해야 한다는 안내를 표시합니다. JSON에도 고지문을 넣습니다. 고지문은 대사에 섞지 않습니다.
 
+#### PulipTTS로 만드는 게임 대사
+
+`--engine pulip`을 지정한 요청에만 적용합니다. 화자는 `baram`, `pulip`, `seori`이며 기본값은 `baram`입니다. `--lang`은 `ko`만 받습니다.
+
+- `--speed`(0.75~1.35), `--pitch`(-3~3 반음), `--pitch-range`(0.6~1.4), `--pause`(0.06~0.8초)를 받습니다. 범위와 기본값은 공식 데모의 조절 막대와 같으며 벗어나면 설치 전에 종료 코드 2로 거부합니다. 적용한 값은 JSON에 담습니다. 모델 입력 `stress`는 원본 예제와 데모가 항상 0을 넣으므로 옵션으로 두지 않습니다.
+- 줄 단위로 읽어 `--pause` 간격으로 잇고 24 kHz 모노 PCM 16비트로 저장합니다. 문장 분할과 앞뒤 무음 제거는 고정한 `infer_python.py`를 그대로 씁니다.
+- 고정한 `korean_g2p.py`는 `100명`을 “일영 명”, `10달러`를 “열 달러”로 읽습니다. 단위 앞의 세 자리 이상 수와 소수, 그리고 개월·개국·개년·달러 앞의 수는 넘기기 전에 한글로 풀어 씁니다.
+- 철자로 읽은 영단어와 읽지 못한 다른 문자는 `respell`에 담아 알립니다. 합성은 그대로 마칩니다. 여러 개로 끊긴 버전 번호, 음수와 잘못 읽은 한글은 이 목록에 나오지 않습니다.
+
 #### VoxCPM2로 연기하는 음성
 
 `--engine voxcpm2`를 지정한 요청에만 적용합니다. 엔진을 생략하면 항상 Supertonic입니다. 엔진별 옵션을 섞으면 다운로드 전에 종료 코드 2로 거부합니다.
@@ -117,6 +126,7 @@ CLI는 Python 3.11.4 이상과 표준 라이브러리의 `argparse`, `subprocess
 | 엔진 | 소스 및 모델 고정값 | 실행 환경 |
 |---|---|---|
 | Supertonic 3 | `supertone-oss-archive/supertonic`의 `1e9799e964ea4c0dad7cde993b65c3c813a7b373`에서 `py/helper.py`와 라이선스를 받습니다. 모델은 `supertone-oss-archive/supertonic-3`의 `aafc6e32416a594460b32413efc49d7fe4ce6d46`입니다. | Python 3.11.15, onnxruntime 1.23.1 CPU, numpy 2.2.6, soundfile 0.13.1입니다. ONNX 네 개, 설정과 문자 색인, 선택한 화자 JSON만 준비합니다. |
+| PulipTTS 1.0.0 | `heavyrain39/PulipTTS`의 `947fe318e2e0fe24c64dd33b3a66f301e7a6df78`에서 추론 예제, 발음 변환 코드와 사전을 받습니다. 모델은 같은 저장소의 `v1.0.0` 릴리스에 있는 INT8 ONNX입니다. | Python 3.11.15, onnxruntime 1.23.1 CPU, numpy 2.2.6입니다. |
 | VoxCPM2 | `tc-mb/llama.cpp-omni`의 `410b7f162c9a44e690c6b6b0967e628a9f1c53ed`, `coolthor/VoxCPM2-Q4_K_M-GGUF`의 `81cf28c7f44484c5774008bac2d38e5d5f95d3c0`, `naymyomhan/voxcpm2-acoustic-q8-gguf`의 `fbe7c53d37a07275792af0328a4cbdfbe9f2c821`을 고정합니다. | 두 플랫폼에서 `voxcpm2-cli`만 빌드합니다. 언어 모델은 `VoxCPM2-BaseLM-Q4_K-protected.gguf`, 음향 모델은 `VoxCPM2-Acoustic-Q8.gguf`입니다. |
 | Earshot 1.0.0 | `Leonxlnx/earshot`의 `7a7f7c5c70d4a763a1eca4b3666af7c77e313f97` 소스 압축 파일을 받습니다. SHA-256은 `136763a49f1ad0c9d11ee3f4db8cd9afb0d838ce71366cd88e68943cadd31efa`입니다. | Python 3.12.13, numpy 2.5.5, scipy 1.18.1, numba 0.68.1, soundfile 0.14.0, soxr 1.2.0을 사용합니다. |
 | ACE-Step 1.5 2B Turbo | `ServeurpersoCom/acestep.cpp`의 `973517be024ff8b6bbd50e0adc9e308ab2ed71b3`, `ServeurpersoCom/ggml`의 `ef4555b7aede4467a5de803b103615e0a5f30dd8`, `Serveurperso/ACE-Step-1.5-GGUF`의 `666ac70204440867d8c01ba4b119cc79c95b370a`를 고정합니다. | 두 플랫폼에서 `ace-synth`는 `acestep-v15-turbo-Q4_K_M.gguf`, `Qwen3-Embedding-0.6B-Q8_0.gguf`, `vae-BF16.gguf`를 사용합니다. 보컬을 처음 요청하면 `ace-lm`과 `acestep-5Hz-lm-0.6B-Q8_0.gguf`를 추가합니다. |
@@ -125,7 +135,7 @@ CLI는 Python 3.11.4 이상과 표준 라이브러리의 `argparse`, `subprocess
 
 릴리스 명세에는 모든 파일의 원본 URL, 리비전, 크기, SHA-256, 라이선스와 플랫폼별 의존성 잠금을 포함합니다. 구현 시 빌드 도구와 전이 의존성까지 고정하고 깨끗한 환경에서 설치를 검증합니다. 고정 버전을 구할 수 없으면 해당 자산과 원인을 알립니다. 새 버전 채택은 릴리스 전 호환성 검사를 거칩니다.
 
-`engines.json`에는 관리에 필요한 값도 둡니다. `checked_on`은 유지보수자가 새 버전을 조회하고 올릴지 판단까지 마친 날짜입니다. 새 버전을 알고도 올리지 않았으면 `held`에 검토한 리비전과 이유를 적습니다. `fallback`은 VoxCPM2의 4비트 모델에 문제가 생겼을 때 되돌릴 더 큰 파일입니다. `watch`는 소스 저장소에서 실제로 쓰는 폴더이고, `quantized`는 같은 실행기로 열 수 있는 다른 양자화판을 가려낼 때 쓰는 원본 모델과 파일 구조입니다. 이 값들은 런타임 키에 넣지 않으므로 날짜나 메모를 바꿔도 다시 빌드하지 않습니다.
+`engines.json`에는 관리에 필요한 값도 둡니다. `checked_on`은 유지보수자가 새 버전을 조회하고 올릴지 판단까지 마친 날짜입니다. 새 버전을 알고도 올리지 않았으면 `held`에 검토한 리비전과 이유를 적습니다. GitHub 릴리스로 받는 모델은 리비전 대신 `version`을 적습니다. `fallback`은 VoxCPM2의 4비트 모델에 문제가 생겼을 때 되돌릴 더 큰 파일입니다. `watch`는 소스 저장소에서 실제로 쓰는 폴더이고, `quantized`는 같은 실행기로 열 수 있는 다른 양자화판을 가려낼 때 쓰는 원본 모델과 파일 구조입니다. 이 값들은 런타임 키에 넣지 않으므로 날짜나 메모를 바꿔도 다시 빌드하지 않습니다.
 
 ### 설치와 재사용
 
@@ -163,6 +173,7 @@ CLI는 Python 3.11.4 이상과 표준 라이브러리의 `argparse`, `subprocess
 | 설치와 사용성 | 별도 uv 도구 환경과 임시 루트에서 로컬 설치 후 저장소 밖에서 실행합니다. README와 도움말의 예가 동작하고 도움말과 진단만으로 엔진 파일이 생기지 않습니다. |
 | 최초 설치와 격리 | 엔진마다 빈 루트에서 한 명령만 실행해 해당 엔진만 준비되는지 확인합니다. 공용 루트에서도 세 명령을 번갈아 실행해 서로 다른 NumPy와 Python 경로를 확인합니다. |
 | 음성 | 빈 루트에서 한국어 F2만 준비한 뒤 네트워크를 끊고 영어와 일본어로 전환합니다. 화자 10종의 추가 설치와 합성, 첫 호출에서 M2만 설치하는 경우, 잘못된 화자와 언어 거부를 검사합니다. 대본의 빈 줄, 여러 문장, 긴 문장, 분할 순서와 끝 음절, 모델 로딩 횟수를 확인합니다. |
+| PulipTTS | 화자 셋, 여러 줄과 분할, 오프라인 재실행을 확인합니다. 사전에 없는 말이 `respell`에 나오는지, 읽을 글자가 없으면 결과가 남지 않는지 확인합니다. |
 | VoxCPM2 | 설명으로 만든 목소리, 그 WAV를 참조한 다른 대사, 여러 줄과 분할을 합성합니다. 메모리 부족, 끝나지 않은 음성, 잘못된 참조 음원에서 결과가 남지 않는지 확인합니다. |
 | 효과음 | `page/turn`, `lock/latch`, 영어 설명과 과거 누락 조건을 재현합니다. 잘못된 ID 또는 불완전한 매칭에서 원인 및 가능한 대안을 확인하고 잘못된 WAV가 남지 않는지 검사합니다. |
 | 무보컬 | 플래너 없이 세 모델만으로 길이 범위의 양 끝값과 대표 입력을 검증합니다. 실제 60초 사례의 BPM 100과 시드 4151을 사용합니다. 실측 오차와 청취 결과를 기록합니다. |

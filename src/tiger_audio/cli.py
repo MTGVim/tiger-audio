@@ -17,6 +17,14 @@ VOCAL_LANGS = "ar az bg bn ca cs da de el en es fa fi fr he hi hr ht hu id is it
 VOICES = [
     Path(name).stem for name in ENGINES["supertonic"]["files"] if name.startswith("voice_styles/")
 ]
+PULIP_VOICES = ["baram", "pulip", "seori"]
+# The ranges the PulipTTS author offers in the official demo, with its default last.
+PULIP_TUNING = {
+    "speed": (0.75, 1.35, 1.0, "말하는 속도 배율"),
+    "pitch": (-3.0, 3.0, 0.0, "음높이 (반음)"),
+    "pitch_range": (0.6, 1.4, 1.0, "억양 폭 배율, 작을수록 단조로움"),
+    "pause": (0.06, 0.8, 0.22, "문장과 줄 사이의 쉼 (초)"),
+}
 
 
 def invalid(message):
@@ -62,6 +70,12 @@ def parser():
         "내레이션 생성 (한국어 F2 기본)",
         f"""tiger-audio tts "안녕하세요" -o voice.wav
 
+게임과 짧은 안내 (pulip):
+  tiger-audio tts "문이 열렸어요. 서둘러요!" --engine pulip --voice baram -o door.wav
+  tiger-audio tts "거기 누구냐!" --engine pulip --pitch -2 --speed 1.1 --pitch-range 1.3 -o guard.wav
+  한국어만 읽습니다. 처음에는 약 40 MB를 내려받습니다.
+  사전에 없는 영어와 버전 번호는 한글로 적으세요. 예: "쿠버네티스 일 점 이 점 삼"
+
 연기하는 목소리 (voxcpm2):
   인물마다 목소리를 하나 만들고, 그 WAV로 모든 대사를 읽습니다.
   tiger-audio tts "오늘 회의가 세 개나 있었어요. 집에 오니까 벌써 아홉 시네요." \\
@@ -86,12 +100,23 @@ def parser():
     )
     tts.add_argument(
         "--engine",
-        choices=("supertonic", "voxcpm2"),
+        choices=("supertonic", "pulip", "voxcpm2"),
         default="supertonic",
-        help="supertonic은 정해진 화자로 읽고, voxcpm2는 설명이나 음원으로 정한 목소리로 연기합니다.",
+        help="supertonic은 차분한 내레이션을, pulip은 게임 대사를 정해진 화자로 읽습니다. "
+        "voxcpm2는 설명이나 음원으로 정한 목소리로 연기합니다.",
     )
-    tts.add_argument("--voice", choices=VOICES, help="supertonic 화자 (기본 F2)")
+    tts.add_argument(
+        "--voice",
+        choices=VOICES + PULIP_VOICES,
+        help="supertonic F1~F5, M1~M5 (기본 F2) 또는 pulip baram, pulip, seori (기본 baram)",
+    )
     tts.add_argument("--lang", choices=TTS_LANGS, help="supertonic이 읽을 언어 (기본 ko)")
+    for name, (low, high, default, meaning) in PULIP_TUNING.items():
+        tts.add_argument(
+            "--" + name.replace("_", "-"),
+            type=float,
+            help=f"pulip {meaning} ({low:g}~{high:g}, 기본 {default:g})",
+        )
     tts.add_argument(
         "--style", help='voxcpm2 목소리와 연기 설명 (예: "지친 30대 남성, 한숨 섞인 말투")'
     )
@@ -138,14 +163,28 @@ def read_text(path):
 
 
 def validate_voice(args):
-    if args.engine == "supertonic":
+    for name, (low, high, default, _) in PULIP_TUNING.items():
+        value, option = getattr(args, name), "--" + name.replace("_", "-")
+        if args.engine != "pulip":
+            if value is not None:
+                invalid(f"{option}에는 --engine pulip이 필요합니다.")
+        elif value is None:
+            setattr(args, name, default)
+        elif not low <= value <= high:
+            invalid(f"{option} 범위는 {low:g}~{high:g}입니다.")
+    if args.engine != "voxcpm2":
         if args.style or args.reference or args.seed is not None:
             invalid("--style, --reference, --seed에는 --engine voxcpm2가 필요합니다.")
-        args.voice = args.voice or "F2"
+        voices = VOICES if args.engine == "supertonic" else PULIP_VOICES
+        args.voice = args.voice or ("F2" if args.engine == "supertonic" else voices[0])
+        if args.voice not in voices:
+            invalid(f"{args.engine}에서 쓸 수 있는 화자는 {', '.join(voices)}입니다.")
         args.lang = args.lang or "ko"
+        if args.engine == "pulip" and args.lang != "ko":
+            invalid("pulip은 한국어만 읽습니다. 다른 언어에는 --engine supertonic을 쓰세요.")
         return
     if args.voice or args.lang:
-        invalid("--voice와 --lang은 supertonic 전용입니다. voxcpm2에는 --style을 쓰세요.")
+        invalid("voxcpm2에는 --voice와 --lang 대신 --style을 쓰세요.")
     args.style = (args.style or "").strip()
     if not args.style and not args.reference:
         invalid("voxcpm2에는 목소리를 정할 --style이나 --reference가 필요합니다.")
@@ -228,6 +267,18 @@ def sources(spec):
             break
     models = {}
     for name, asset in spec.get("files", {}).items():
+        if match := re.match(
+            r"(https://github\.com/[^/]+/[^/]+)/releases/download/v([^/]+)/", asset["url"]
+        ):
+            found.append(
+                {
+                    "kind": "github-release",
+                    "source": f"{match[1]}.git",
+                    "tag": r"v(\d+(?:\.\d+)+)",
+                    "version": match[2],
+                }
+            )
+            continue
         match = re.match(
             r"https://huggingface\.co/([^/]+/[^/]+)/resolve/([0-9a-f]{40})/(.+)", asset["url"]
         )
@@ -293,10 +344,11 @@ def inspect_engine(name):
             result["vocal_ready"] = planner and not missing
             if present and not planner:
                 missing.append("ace-lm / " + PLANNER)
-        if name == "supertonic":
+        if name in ("supertonic", "pulip"):
             for key, asset in spec["runtime"].items():
                 if not valid(rt.path / key, asset):
                     missing.append(key)
+        if name == "supertonic":
             common_ready = not missing
             voices = []
             for voice in VOICES:
