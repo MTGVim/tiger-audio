@@ -1,5 +1,8 @@
 {
   "supertonic": {
+    "watch": "py",
+    "checked_on": "2026-12-24",
+    "memory_bytes": 600000000,
     "revision": "1e9799e964ea4c0dad7cde993b65c3c813a7b373",
     "model": "aafc6e32416a594460b32413efc49d7fe4ce6d46",
     "python": "3.11.15",
@@ -198,6 +201,12 @@
     }
   },
   "earshot": {
+    "watch": "earshot",
+    "checked_on": "2026-12-24",
+    "held": {
+      "revision": "613c86743cc912c1dbbbf7a8c54ac472184b5b05",
+      "reason": "안내 문서와 후원 정보만 바뀌어 올리지 않습니다."
+    },
     "revision": "7a7f7c5c70d4a763a1eca4b3666af7c77e313f97",
     "python": "3.12.13",
     "wheels": {
@@ -298,6 +307,12 @@
     }
   },
   "ace-step": {
+    "watch": ["CMakeLists.txt", "ggml", "src", "tools"],
+    "checked_on": "2026-12-24",
+    "held": {
+      "revision": "dea01b490beb0a58dfd6d4b8d37bfb8392236176",
+      "reason": "인코더, 파이프라인과 VAE 코드가 바뀌었습니다. 음질과 동작을 확인하기 전까지 올리지 않습니다."
+    },
     "revision": "973517be024ff8b6bbd50e0adc9e308ab2ed71b3",
     "ggml": "ef4555b7aede4467a5de803b103615e0a5f30dd8",
     "model": "666ac70204440867d8c01ba4b119cc79c95b370a",
@@ -358,6 +373,84 @@
         "url": "https://files.pythonhosted.org/packages/5c/ca/22ec0453672516eea31f2fc245505b7aef435e5b4b9d76a08b846fafc0c9/cmake-4.5.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
         "bytes": 31224463,
         "sha256": "05f9049726eea26e73392069898c454035e0e27b81a0b17bbaab92250e38fe08"
+      }
+    }
+  },
+  "voxcpm2": {
+    "checked_on": "2026-12-24",
+    "watch": "tools/omni/voxcpm2",
+    "quantized": {
+      "VoxCPM2-BaseLM-Q4_K-protected.gguf": {
+        "base": "openbmb/VoxCPM2",
+        "architecture": "minicpm4",
+        "tensors": 257
+      },
+      "VoxCPM2-Acoustic-Q8.gguf": {
+        "base": "openbmb/VoxCPM2",
+        "architecture": "voxcpm-acoustic",
+        "tensors": 559
+      }
+    },
+    "memory_bytes": 3500000000,
+    "revision": "410b7f162c9a44e690c6b6b0967e628a9f1c53ed",
+    "model": "q4k-protected-81cf28c7-q8-fbe7c53d",
+    "python": "3.12.13",
+    "wheels": {
+      "cmake==4.5.1": {
+        "url": "https://files.pythonhosted.org/packages/f2/d5/aff5921cd3d6aaedac40498690de967c324445c031084f4f0f3bd7acfc77/cmake-4.5.1-py3-none-macosx_10_10_universal2.whl",
+        "bytes": 56761098,
+        "sha256": "0186dbbe478778bf84be5285ae3ed7efdf16cd7956aa10b150b52d3d3846c853"
+      }
+    },
+    "runtime": {
+      "omni.tar.gz": {
+        "url": "https://codeload.github.com/tc-mb/llama.cpp-omni/tar.gz/410b7f162c9a44e690c6b6b0967e628a9f1c53ed",
+        "bytes": 43911792,
+        "sha256": "6dbccb86f41786e6532132d8be8f13ee42b2a41dddba577a800c43dc09beccb6"
+      }
+    },
+    "files": {
+      "VoxCPM2-BaseLM-Q4_K-protected.gguf": {
+        "url": "https://huggingface.co/coolthor/VoxCPM2-Q4_K_M-GGUF/resolve/81cf28c7f44484c5774008bac2d38e5d5f95d3c0/VoxCPM2-BaseLM-Q4_K-protected.gguf",
+        "bytes": 1049683680,
+        "sha256": "86b880fc4999f2d80b3dcfb7d46e0c6c53df1d4bd23e30cc491ae2631de91fcb"
+      },
+      "VoxCPM2-Acoustic-Q8.gguf": {
+        "url": "https://huggingface.co/naymyomhan/voxcpm2-acoustic-q8-gguf/resolve/fbe7c53d37a07275792af0328a4cbdfbe9f2c821/VoxCPM2-Acoustic-Q8.gguf",
+        "bytes": 1264763552,
+        "sha256": "1022c84cf851cab441260798948c099e157780c8c253e601168cc5caf6dd736e"
+      },
+      "BaseLM-README.md": {
+        "url": "https://huggingface.co/coolthor/VoxCPM2-Q4_K_M-GGUF/resolve/81cf28c7f44484c5774008bac2d38e5d5f95d3c0/README.md",
+        "bytes": 13319,
+        "sha256": "9a7a8225302819917f17830998ecd83b5751cc54e0ec8b9d82fa7fa6b43e89af"
+      },
+      "Acoustic-README.md": {
+        "url": "https://huggingface.co/naymyomhan/voxcpm2-acoustic-q8-gguf/resolve/fbe7c53d37a07275792af0328a4cbdfbe9f2c821/README.md",
+        "bytes": 1123,
+        "sha256": "57352c2af1ce67e86ab9e4ec7fb4f9551c28e58e0970779af997db2ed24f29da"
+      }
+    },
+    "linux_wheels": {
+      "cmake==4.5.1": {
+        "url": "https://files.pythonhosted.org/packages/5c/ca/22ec0453672516eea31f2fc245505b7aef435e5b4b9d76a08b846fafc0c9/cmake-4.5.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "bytes": 31224463,
+        "sha256": "05f9049726eea26e73392069898c454035e0e27b81a0b17bbaab92250e38fe08"
+      }
+    },
+    "fallback": {
+      "reason": "4비트 언어 모델은 긴 문장에서 드물게 소리가 무너질 수 있습니다. 같은 문제가 반복되면 이 파일로 되돌립니다.",
+      "files": {
+        "VoxCPM2-BaseLM-Q8_0.gguf": {
+          "url": "https://huggingface.co/DennisHuang648/VoxCPM2-GGUF/resolve/169f64d8b98bbaab1761e4ca3a83e6af653456cc/VoxCPM2-BaseLM-Q8_0.gguf",
+          "bytes": 1727309920,
+          "sha256": "0113177abd11303503bf0b705e1613ec5f0a8508cc74a7dfd0f99312b962a962"
+        },
+        "VoxCPM2-Acoustic-F16.gguf": {
+          "url": "https://huggingface.co/DennisHuang648/VoxCPM2-GGUF/resolve/169f64d8b98bbaab1761e4ca3a83e6af653456cc/VoxCPM2-Acoustic-F16.gguf",
+          "bytes": 1825096352,
+          "sha256": "5bde898488ad635ff55d24da53543768fa33d5e5cdc538ce190e5ef831038e85"
+        }
       }
     }
   }

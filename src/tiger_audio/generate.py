@@ -2,19 +2,24 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import sys
 import tempfile
 import wave
 
 from .assets import Failure, progress
-from .runtime import PLANNER, SYNTH, Runtime, run
+from .runtime import ACOUSTIC, BASE_LM, PLANNER, SYNTH, Runtime, check_memory, run
 
 DISCLOSURE = "이 음성은 AI로 합성되었습니다."
 ENGINES = {"tts": "supertonic", "sfx": "earshot", "music": "ace-step"}
 SFX_SETS = {"ui": 17, "game": 22, "arcade": 16, "film": 17}
 # The pinned ace-synth accepts 15,000 latent frames, five per planner code.
 MAX_PLANNER_AUDIO_CODES = 15_000 // 5
+# VoxCPM2 writes 0.16 seconds per decoding step. The pinned CLI caps its default at 200 steps.
+VOXCPM_STEP_FRAMES = 7_680
+VOXCPM_RATE = 48_000
+VOXCPM_CHARS = 120
 
 
 def directory_output(args):
@@ -23,12 +28,21 @@ def directory_output(args):
     return getattr(args, "split", False)
 
 
-def speech(rt, args, folder):
+def script_jobs(args, folder):
     rows = [(i, line.strip()) for i, line in enumerate(args.text.splitlines(), 1) if line.strip()]
     groups = [[row] for row in rows] if args.split else [rows]
-    jobs = [
+    return [
         {"path": str(folder / f"{i:03}.wav"), "rows": group} for i, group in enumerate(groups, 1)
     ]
+
+
+def speech_outputs(args, jobs):
+    progress(DISCLOSURE + " 사용 시 합성 사실을 표시하세요.")
+    return [(Path(job["path"]), {"line": job["rows"][0][0]} if args.split else {}) for job in jobs]
+
+
+def speech(rt, args, folder):
+    jobs = script_jobs(args, folder)
     request = {
         "helper": str(rt.path / "helper.py"),
         "models": str(rt.models),
@@ -44,14 +58,100 @@ def speech(rt, args, folder):
         code=4,
         timeout=max(300, len(args.text) * 2),
     )
-    progress(DISCLOSURE + " 사용 시 합성 사실을 표시하세요.")
-    return [
-        (Path(job["path"]), {"line": job["rows"][0][0]} if args.split else {}) for job in jobs
-    ], {
+    return speech_outputs(args, jobs), {
         "voice": args.voice,
         "lang": args.lang,
         "disclosure": DISCLOSURE,
     }
+
+
+def phrases(text, limit=VOXCPM_CHARS):
+    """Pack whole sentences up to the limit, splitting only a sentence that exceeds it."""
+    packed = ""
+    for sentence in re.split(r"(?<=[.!?。！？…])\s+|(?<=[。！？])(?![」』）”’。！？…])", text):
+        if packed and len(packed) + 1 + len(sentence) > limit:
+            yield packed
+            packed = ""
+        packed = f"{packed} {sentence}".strip()
+        while len(packed) > limit:
+            boundary = packed.rfind(" ", 0, limit + 1)
+            if boundary <= 0:
+                boundary = limit
+            yield packed[:boundary]
+            packed = packed[boundary:].lstrip()
+    if packed:
+        yield packed
+
+
+def write_pcm(path, rate, blocks):
+    with wave.open(str(path), "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(2)
+        output.setframerate(rate)
+        for block in blocks:
+            output.writeframes(block)
+
+
+def acted_speech(rt, args, folder):
+    """Speak with a described voice, or keep the voice of a reference WAV."""
+    seed = args.seed or secrets.randbelow(2**31 - 1) + 1
+    jobs = script_jobs(args, folder)
+    cpu = rt.backend == "cpu"
+    pause = bytes(round(VOXCPM_RATE * 0.3) * 2)
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".voice-") as tmp:
+        work = Path(tmp)
+        reference = None
+        if args.reference:
+            # The engine reads 16-bit PCM only, so hand it a plain header with the same samples.
+            reference = work / "reference.wav"
+            channels, rate, data = args.reference_audio
+            samples = memoryview(data).cast("h")
+            mono = samples if channels == 1 else samples[::channels]
+            write_pcm(reference, rate, [mono.tobytes()])
+        count = 0
+        for job in jobs:
+            blocks = []
+            for line, text in job["rows"]:
+                for phrase in phrases(text):
+                    count += 1
+                    piece = work / f"{count:04}.wav"
+                    # The description sets the first phrase. Its audio then fixes the voice.
+                    directed = args.style and (args.reference or count == 1)
+                    steps = min(199, 40 + 3 * len(phrase))
+                    command = [rt.path / "voxcpm2-cli", "-o", piece, "--seed", str(seed)]
+                    command += ["--steps", str(steps)]
+                    command += ["-t", f"({args.style}){phrase}" if directed else phrase]
+                    if cpu:
+                        command += ["--cpu", "--n-gpu-layers", "0"]
+                    if reference:
+                        command += ["-r", reference]
+                    run(
+                        [*command, rt.models / BASE_LM, rt.models / ACOUSTIC],
+                        cwd=work,
+                        stage=f"음성 합성 (대본 {line}행)",
+                        code=4,
+                        timeout=3600 if cpu else 300,
+                    )
+                    metadata = inspect_wav(piece, "tts", rate=VOXCPM_RATE)
+                    with wave.open(str(piece), "rb") as stream:
+                        frames = stream.getnframes()
+                        data = stream.readframes(frames)
+                    if frames >= steps * VOXCPM_STEP_FRAMES:
+                        raise Failure(
+                            f"대본 {line}행의 음성이 끝나지 않아 저장하지 않았습니다 "
+                            f"({metadata['duration_seconds']:.1f}초).",
+                            "다른 --seed 값을 지정하거나 문장을 짧게 나눠 다시 실행하세요.",
+                            4,
+                        )
+                    blocks += [pause, data] if blocks else [data]
+                    reference = reference or piece
+            write_pcm(job["path"], VOXCPM_RATE, blocks)
+    info = {"seed": seed, "disclosure": DISCLOSURE}
+    if args.style:
+        info["style"] = args.style
+    if args.reference:
+        info["reference"] = str(args.reference)
+    return speech_outputs(args, jobs), info
 
 
 def effect(rt, args, folder):
@@ -223,13 +323,14 @@ def music(rt, args, folder):
     return [(folder / (path.stem + "0.wav"), {})], result
 
 
-def inspect_wav(path, command, *, loop=False):
+def inspect_wav(path, command, *, loop=False, rate=44100):
     if path.is_symlink() or not path.is_file():
         raise ValueError("출력 파일이 없습니다.")
     with wave.open(str(path), "rb") as stream:
+        expected = rate
         channels, width, rate, frames = stream.getparams()[:4]
         if command == "tts":
-            ok = (channels, width, rate) == (1, 2, 44100)
+            ok = (channels, width, rate) == (1, 2, expected)
         elif command == "music":
             ok = (channels, width, rate) == (2, 2, 48000)
         else:
@@ -290,8 +391,17 @@ def publish(source, destination):
 def generate(args):
     destination = args.output
     destination.parent.mkdir(parents=True, exist_ok=True)
-    rt = Runtime(ENGINES[args.command])
-    handler = {"tts": speech, "music": music, "sfx": effect}[args.command]
+    engine = getattr(args, "engine", None) or ENGINES[args.command]
+    if engine == "voxcpm2":
+        check_memory(engine)
+    rt = Runtime(engine)
+    handler = {
+        "supertonic": speech,
+        "voxcpm2": acted_speech,
+        "ace-step": music,
+        "earshot": effect,
+    }[engine]
+    speech_rate = VOXCPM_RATE if engine == "voxcpm2" else 44100
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".tiger-") as tmp:
         rt.prepare(getattr(args, "voice", None), bool(getattr(args, "lyrics", None)))
         progress(f"{rt.name}  생성 중")
@@ -300,7 +410,9 @@ def generate(args):
             outputs, info = handler(rt, args, folder)
             files = []
             for path, details in outputs:
-                metadata = inspect_wav(path, args.command, loop=details.get("loop", False))
+                metadata = inspect_wav(
+                    path, args.command, loop=details.get("loop", False), rate=speech_rate
+                )
                 if args.command == "sfx" and args.duration is not None:
                     duration = metadata["duration_seconds"]
                     if abs(duration - args.duration) > 0.1:

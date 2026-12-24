@@ -2,13 +2,15 @@ import argparse
 import json
 from pathlib import Path
 import platform
+import re
 import shutil
 import sys
+import wave
 from importlib.metadata import PackageNotFoundError, version
 
 from .assets import Failure, progress, valid
 from .generate import DISCLOSURE, SFX_SETS, directory_output, generate
-from .runtime import ENGINES, PLANNER, PLATFORMS, Runtime, home, supported
+from .runtime import BINARIES, ENGINES, PLANNER, PLATFORMS, Runtime, home, supported
 
 TTS_LANGS = "ar bg cs da de el en es et fi fr hi hr hu id it ja ko lt lv nl pl pt ro ru sk sl sv tr uk vi".split()
 VOCAL_LANGS = "ar az bg bn ca cs da de el en es fa fi fr he hi hr ht hu id is it ja ko la lt ms ne nl no pa pl pt ro ru sa sk sr sv sw ta te th tl tr uk ur vi yue zh".split()
@@ -36,7 +38,13 @@ def parser():
     commands = app.add_subparsers(dest="command", required=True)
 
     def command(name, description, example):
-        sub = commands.add_parser(name, help=description, description=description, epilog=example)
+        sub = commands.add_parser(
+            name,
+            help=description,
+            description=description,
+            epilog=example,
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
         sub.add_argument("--json", action="store_true", help="표준 출력에 JSON 객체 하나를 씁니다.")
         if name != "doctor":
             sub.add_argument(
@@ -48,12 +56,25 @@ def parser():
             )
         return sub
 
+    memory = ENGINES["voxcpm2"]["memory_bytes"] / 1e9
     tts = command(
         "tts",
         "내레이션 생성 (한국어 F2 기본)",
-        'tiger-audio tts "안녕하세요" -o voice.wav  '
-        + DISCLOSURE
-        + " 사용 시 합성 사실을 표시하세요.",
+        f"""tiger-audio tts "안녕하세요" -o voice.wav
+
+연기하는 목소리 (voxcpm2):
+  인물마다 목소리를 하나 만들고, 그 WAV로 모든 대사를 읽습니다.
+  tiger-audio tts "오늘 회의가 세 개나 있었어요. 집에 오니까 벌써 아홉 시네요." \\
+    --engine voxcpm2 --style "30대 한국인 남성 직장인, 낮고 지친 목소리" -o worker.wav
+  tiger-audio tts "아, 오늘은 진짜 못 하겠다." \\
+    --engine voxcpm2 --reference worker.wav --style "한숨을 쉬며 지친 말투" -o line-1.wav
+
+  --style에는 목소리를 만들 때 나이, 성별과 음색을, 대사를 읽을 때 감정과 말투를 씁니다.
+  대사 앞의 괄호는 읽지 않고 말투로 씁니다. 예: "(웃으며) 정말 그렇게 생각해?"
+  처음에는 약 2.4 GB를 내려받습니다. 실행하려면 메모리 {memory:.1f} GB가 비어 있어야 합니다.
+  실제 사람의 목소리는 본인이나 권한이 있는 당사자가 허락한 경우에만 --reference로 쓰세요.
+
+{DISCLOSURE} 사용 시 합성 사실을 표시하세요.""",
     )
     source = tts.add_mutually_exclusive_group(required=True)
     source.add_argument("text", nargs="?", help="읽을 문장")
@@ -63,8 +84,25 @@ def parser():
         action="store_true",
         help="--file의 빈 줄을 건너뛰고 한 줄에 WAV 하나씩 저장합니다.",
     )
-    tts.add_argument("--voice", choices=VOICES, default="F2", help="화자 (기본 F2)")
-    tts.add_argument("--lang", choices=TTS_LANGS, default="ko", help="읽을 언어 (기본 ko)")
+    tts.add_argument(
+        "--engine",
+        choices=("supertonic", "voxcpm2"),
+        default="supertonic",
+        help="supertonic은 정해진 화자로 읽고, voxcpm2는 설명이나 음원으로 정한 목소리로 연기합니다.",
+    )
+    tts.add_argument("--voice", choices=VOICES, help="supertonic 화자 (기본 F2)")
+    tts.add_argument("--lang", choices=TTS_LANGS, help="supertonic이 읽을 언어 (기본 ko)")
+    tts.add_argument(
+        "--style", help='voxcpm2 목소리와 연기 설명 (예: "지친 30대 남성, 한숨 섞인 말투")'
+    )
+    tts.add_argument(
+        "--reference", type=Path, help="voxcpm2가 따라 할 목소리 WAV (16비트 PCM, 1~30초)"
+    )
+    tts.add_argument(
+        "--seed",
+        type=int,
+        help="voxcpm2 난수 시드 (1~2147483647, 생략하면 무작위로 정해 결과에 표시)",
+    )
     sfx = command("sfx", "효과음 및 세트 생성", "tiger-audio sfx --sound page/turn -o page.wav")
     source = sfx.add_mutually_exclusive_group(required=True)
     source.add_argument("text", nargs="?", help='영어 설명 (예: "page turn")')
@@ -99,6 +137,38 @@ def read_text(path):
         invalid(f"{path} 파일을 읽지 못했습니다 ({exc}).")
 
 
+def validate_voice(args):
+    if args.engine == "supertonic":
+        if args.style or args.reference or args.seed is not None:
+            invalid("--style, --reference, --seed에는 --engine voxcpm2가 필요합니다.")
+        args.voice = args.voice or "F2"
+        args.lang = args.lang or "ko"
+        return
+    if args.voice or args.lang:
+        invalid("--voice와 --lang은 supertonic 전용입니다. voxcpm2에는 --style을 쓰세요.")
+    args.style = (args.style or "").strip()
+    if not args.style and not args.reference:
+        invalid("voxcpm2에는 목소리를 정할 --style이나 --reference가 필요합니다.")
+    if any(mark in args.style for mark in "()（）\n"):
+        invalid("--style에는 괄호와 줄바꿈을 쓸 수 없습니다.")
+    if args.seed is not None and not 1 <= args.seed < 2**31:
+        invalid("--seed 범위는 1~2147483647입니다.")
+    if args.reference:
+        args.reference = args.reference.expanduser().absolute()
+        try:
+            with wave.open(str(args.reference), "rb") as stream:
+                channels, width, rate, frames = stream.getparams()[:4]
+                data = stream.readframes(rate * 30 + 1)
+        except (OSError, EOFError, wave.Error) as exc:
+            invalid(f"참조 음원을 읽지 못했습니다 ({exc}). 16비트 PCM WAV가 필요합니다.")
+        if len(data) < min(frames, rate * 30 + 1) * channels * width:
+            invalid("참조 음원의 끝이 잘려 있습니다. 온전한 WAV를 지정하세요.")
+        seconds = len(data) / (channels * width * max(rate, 1))
+        if width != 2 or rate < 8000 or not 1 <= seconds <= 30 or not any(data):
+            invalid("참조 음원은 소리가 있는 1~30초 길이의 16비트 PCM WAV여야 합니다.")
+        args.reference_audio = channels, rate, data
+
+
 def validate(args):
     args.output = args.output.expanduser().absolute()
     if args.output.exists() or args.output.is_symlink():
@@ -110,6 +180,7 @@ def validate(args):
             invalid("--split에는 --file이 필요합니다.")
         if args.file:
             args.text = read_text(args.file)
+        validate_voice(args)
     if args.command == "sfx":
         if args.n is not None and not 1 <= args.n <= 12:
             invalid("--n 범위는 1~12입니다.")
@@ -138,6 +209,40 @@ def validate(args):
         invalid("입력이 비어 있습니다.")
 
 
+def sources(spec):
+    """Where each pinned part came from, so another tool can look for newer versions."""
+    found = []
+    for asset in spec["runtime"].values():
+        match = re.match(
+            r"https://(?:codeload\.github|raw\.githubusercontent)\.com/([^/]+/[^/]+)/", asset["url"]
+        )
+        if match and spec["revision"] in asset["url"]:
+            entry = {
+                "kind": "git",
+                "source": f"https://github.com/{match[1]}.git",
+                "revision": spec["revision"],
+            }
+            if "watch" in spec:
+                entry["path"] = spec["watch"]
+            found.append(entry)
+            break
+    models = {}
+    for name, asset in spec.get("files", {}).items():
+        match = re.match(
+            r"https://huggingface\.co/([^/]+/[^/]+)/resolve/([0-9a-f]{40})/(.+)", asset["url"]
+        )
+        if not match or match[3].endswith(".md") or match[3] == "LICENSE":
+            continue
+        entry = models.setdefault(
+            match.group(1, 2),
+            {"kind": "huggingface", "source": match[1], "revision": match[2], "files": []},
+        )
+        entry["files"].append(match[3])
+        if name in spec.get("quantized", {}):
+            entry["quantized"] = spec["quantized"][name] | {"bytes": asset["bytes"]}
+    return found + list(models.values())
+
+
 def inspect_engine(name):
     rt = Runtime(name)
     spec = rt.spec
@@ -146,7 +251,11 @@ def inspect_engine(name):
         "runtime": str(rt.path),
         "backend": rt.backend,
         "python": spec["python"],
+        "checked_on": spec["checked_on"],
+        "sources": sources(spec),
     }
+    if "held" in spec:
+        result["held"] = spec["held"]
     paths = [rt.path]
     if "model" in spec:
         paths.append(rt.models)
@@ -167,9 +276,9 @@ def inspect_engine(name):
     elif not any(p.exists() for p in paths):
         status = "not_installed"
     else:
-        if name == "ace-step":
-            if not rt.binary_ready("ace-synth"):
-                missing.append("ace-synth")
+        if name in BINARIES:
+            if not rt.binary_ready(BINARIES[name]):
+                missing.append(BINARIES[name])
         elif not rt.python_ready():
             missing.append("venv")
         for key, asset in rt.required():

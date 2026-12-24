@@ -16,6 +16,12 @@ from .assets import Failure, digest, fetch, progress
 ENGINES = json.loads(Path(__file__).with_name("engines.json").read_text())
 PLANNER = "acestep-5Hz-lm-0.6B-Q8_0.gguf"
 SYNTH = "acestep-v15-turbo-Q4_K_M.gguf"
+BASE_LM = "VoxCPM2-BaseLM-Q4_K-protected.gguf"
+ACOUSTIC = "VoxCPM2-Acoustic-Q8.gguf"
+# Engines compiled from source, with the executable every request needs.
+BINARIES = {"ace-step": "ace-synth", "voxcpm2": "voxcpm2-cli"}
+# Only these settings identify an installed runtime. Dates and notes must not trigger a rebuild.
+RUNTIME_KEYS = ("revision", "ggml", "python", "wheels", "runtime")
 COMMON_FLAGS = [
     "-DCMAKE_BUILD_TYPE=Release",
     "-DBUILD_SHARED_LIBS=OFF",
@@ -30,6 +36,14 @@ CPU_FLAGS = [
     "-DGGML_METAL=OFF",
     "-DGGML_CUDA=OFF",
     "-DCMAKE_SKIP_RPATH=ON",
+]
+VOXCPM_FLAGS = [
+    "-DLLAMA_BUILD_TESTS=OFF",
+    "-DLLAMA_BUILD_EXAMPLES=OFF",
+    "-DLLAMA_BUILD_SERVER=OFF",
+    "-DLLAMA_BUILD_APP=OFF",
+    "-DLLAMA_BUILD_UI=OFF",
+    "-DLLAMA_OPENSSL=OFF",
 ]
 PLATFORMS = "macOS Apple Silicon 또는 Linux x86_64 (glibc 2.28 이상)"
 # The pinned CLI ignores request.peak_clip and clips the top 0.001% by default.
@@ -63,6 +77,43 @@ def supported():
         and all(part.isdigit() for part in parts)
         and tuple(map(int, parts)) >= (2, 28)
     )
+
+
+def available_memory():
+    """Bytes that can be used without heavy swapping."""
+    # ponytail: ignores container memory limits; read cgroup memory.max if that matters.
+    try:
+        if platform.system() == "Linux":
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+        else:
+            total, free_percent = subprocess.check_output(
+                ["/usr/sbin/sysctl", "-n", "hw.memsize", "kern.memorystatus_level"], text=True
+            ).split()
+            return int(total) * int(free_percent) // 100
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        pass
+    return None
+
+
+def check_memory(name):
+    """Stop before downloading a model that cannot run, and offer Supertonic if it can."""
+    available = available_memory()
+    needed = ENGINES[name]["memory_bytes"]
+    if available is None or available >= needed:
+        return
+    message = (
+        f"{name}에 필요한 메모리가 부족합니다. "
+        f"필요 {needed / 1e9:.1f} GB, 현재 사용 가능 {available / 1e9:.1f} GB"
+    )
+    if available >= ENGINES["supertonic"]["memory_bytes"]:
+        raise Failure(
+            message,
+            "다른 앱을 닫고 다시 실행하거나, 메모리를 적게 쓰는 Supertonic으로 만드세요.",
+            alternatives=["--engine supertonic --voice F2", "--engine supertonic --voice M2"],
+        )
+    raise Failure(message, "다른 앱을 닫아 메모리를 확보한 뒤 다시 실행하세요.")
 
 
 def run(args, *, env=None, cwd=None, timeout=900, stage="설치", code=3, stdin=None):
@@ -130,14 +181,17 @@ class Runtime:
         linux = platform.system() == "Linux"
         if linux:
             self.spec["wheels"] = self.spec["wheels"] | linux_wheels
-        self.backend = "metal" if name == "ace-step" and platform.system() == "Darwin" else "cpu"
+        self.backend = "metal" if name in BINARIES and platform.system() == "Darwin" else "cpu"
         self.flags = COMMON_FLAGS + (METAL_FLAGS if self.backend == "metal" else CPU_FLAGS)
         self.root = home()
         self.cache = self.root / "cache"
         self.models = self.root / "models" / name / self.spec.get("model", "")
-        config = {k: v for k, v in self.spec.items() if k not in ("model", "files")}
-        if name == "ace-step":
+        if name == "voxcpm2":
+            self.flags = self.flags + VOXCPM_FLAGS
+        config = {k: self.spec[k] for k in RUNTIME_KEYS if k in self.spec}
+        if name in BINARIES:
             config["flags"] = self.flags
+        if name == "ace-step":
             config["peak_patch"] = PEAK_PATCH
         key = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
         self.path = self.root / "runtimes" / name / (platform.machine() + "-" + key)
@@ -252,6 +306,7 @@ for pin in sys.argv[2:]:
             "supertonic": "onnxruntime, numpy, soundfile",
             "earshot": "earshot, scipy, numba, soxr, soundfile",
             "ace-step": "cmake",
+            "voxcpm2": "cmake",
         }
         run(
             [self.python, "-IB", "-c", "import " + imports[self.name]],
@@ -272,7 +327,7 @@ for pin in sys.argv[2:]:
         )
 
     def build(self, vocal):
-        targets = ["ace-synth"]
+        targets = [BINARIES[self.name]]
         if vocal:
             targets.append("ace-lm")
         missing = [name for name in targets if not self.binary_ready(name)]
@@ -295,7 +350,7 @@ for pin in sys.argv[2:]:
             cxx = shutil.which("c++", path=os.defpath) or shutil.which("c++")
             if not (cc and cxx and shutil.which("make")):
                 raise Failure(
-                    "음악 합성기를 빌드하려면 C/C++ 컴파일러와 make가 필요합니다.",
+                    f"{self.name} 엔진을 빌드하려면 C/C++ 컴파일러와 make가 필요합니다.",
                     "Debian 또는 Ubuntu에서는 build-essential을 설치한 뒤 다시 실행하세요.",
                 )
             compilers = [f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}"]
@@ -309,9 +364,14 @@ for pin in sys.argv[2:]:
                 fetch(asset, archive)
                 with tarfile.open(archive) as tar:
                     tar.extractall(work, filter="data")
-            source = work / ("acestep.cpp-" + self.spec["revision"])
-            patch_peak(source)
-            ggml = work / ("ggml-" + self.spec["ggml"])
+            if self.name == "ace-step":
+                source = work / ("acestep.cpp-" + self.spec["revision"])
+                patch_peak(source)
+                ggml = work / ("ggml-" + self.spec["ggml"])
+                options = [f"-DGGML_SOURCE_DIR={ggml}"]
+            else:
+                source = work / ("llama.cpp-omni-" + self.spec["revision"])
+                options = []
             build = work / "build"
             run(
                 [
@@ -322,7 +382,7 @@ for pin in sys.argv[2:]:
                     build,
                     *self.flags,
                     *compilers,
-                    f"-DGGML_SOURCE_DIR={ggml}",
+                    *options,
                 ],
                 env=self.env,
                 stage=f"{label} 빌드 설정",
@@ -341,9 +401,10 @@ for pin in sys.argv[2:]:
                 stage=f"{label} 빌드",
             )
             shutil.copyfile(source / "LICENSE", self.path / "LICENSE")
-            shutil.copyfile(ggml / "LICENSE", self.path / "GGML-LICENSE")
+            if self.name == "ace-step":
+                shutil.copyfile(ggml / "LICENSE", self.path / "GGML-LICENSE")
             for name in missing:
-                binary = build / name
+                binary = build / name if self.name == "ace-step" else build / "bin" / name
                 sha = digest(binary)
                 binary.replace(self.path / name)
                 (self.path / (name + ".sha256")).write_text(sha)
@@ -363,7 +424,7 @@ for pin in sys.argv[2:]:
                 progress(f"{self.name}  다른 설치가 끝나기를 기다립니다.")
                 fcntl.flock(lock, fcntl.LOCK_EX)
             self.path.mkdir(parents=True, exist_ok=True)
-            if self.name == "ace-step":
+            if self.name in BINARIES:
                 self.build(vocal)
             else:
                 self.setup_python()

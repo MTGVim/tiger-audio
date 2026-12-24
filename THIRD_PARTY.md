@@ -1,4 +1,4 @@
-# tiger-audio v0.0.2 외부 소프트웨어 및 모델 고지
+# tiger-audio 외부 소프트웨어 및 모델 고지
 
 tiger-audio의 [MIT 라이선스](LICENSE)는 자체 코드에 적용됩니다. CLI 배포본은 엔진, 가중치, 음성 스타일, Python과 그 의존성을 포함하지 않습니다. 최초 실행 시 장비에서 직접 받습니다. [버전 명세](src/tiger_audio/engines.json)에 원본 URL, 크기와 SHA-256을 기록했습니다. 아래 고지는 사용 및 후속 배포 시 확인할 원문을 안내합니다.
 
@@ -7,6 +7,9 @@ tiger-audio의 [MIT 라이선스](LICENSE)는 자체 코드에 적용됩니다. 
 - [Supertonic의 Python 도우미](https://github.com/supertone-oss-archive/supertonic/tree/1e9799e964ea4c0dad7cde993b65c3c813a7b373/py)는 [MIT](https://github.com/supertone-oss-archive/supertonic/blob/1e9799e964ea4c0dad7cde993b65c3c813a7b373/LICENSE)입니다. 실행 환경에 저작권 및 허가문을 보존합니다.
 - [Supertonic 3](https://huggingface.co/supertone-oss-archive/supertonic-3/tree/aafc6e32416a594460b32413efc49d7fe4ce6d46)의 ONNX, 설정, 문자 색인과 음성 스타일에는 [OpenRAIL-M 원문](https://huggingface.co/supertone-oss-archive/supertonic-3/blob/aafc6e32416a594460b32413efc49d7fe4ce6d46/LICENSE)을 적용합니다. 화자별 별도 허가문은 확인되지 않았습니다. 모델 폴더에 원문과 모델 카드를 저장합니다.
 - 상업적 사용에도 부록 A의 사용 제한이 적용됩니다. 생성 음성을 사용하는 곳에 AI로 합성한 사실을 명확히 표시하세요. 모델이나 파생물을 배포할 때는 4~6조의 조건에 따라 원문과 고지를 유지하고 변경 사항을 표시하며 사용 제한을 전달해야 합니다.
+
+- [VoxCPM2 원 모델](https://huggingface.co/openbmb/VoxCPM2)과 4비트 [언어 모델](https://huggingface.co/coolthor/VoxCPM2-Q4_K_M-GGUF/tree/81cf28c7f44484c5774008bac2d38e5d5f95d3c0), 8비트 [음향 모델](https://huggingface.co/naymyomhan/voxcpm2-acoustic-q8-gguf/tree/fbe7c53d37a07275792af0328a4cbdfbe9f2c821) 변환본은 [Apache License 2.0](LICENSE-APACHE-2.0.txt)으로 표시됩니다. 원 모델의 저작권은 OpenBMB에 있습니다. 모델 폴더에 두 변환본의 모델 카드를 저장합니다. 원 모델 카드는 사칭, 사기와 허위 정보에 쓰는 것을 금지하고 AI로 만든 결과임을 표시하라고 요구합니다.
+- 실행기 [llama.cpp-omni](https://github.com/tc-mb/llama.cpp-omni/tree/410b7f162c9a44e690c6b6b0967e628a9f1c53ed)는 [MIT](https://github.com/tc-mb/llama.cpp-omni/blob/410b7f162c9a44e690c6b6b0967e628a9f1c53ed/LICENSE)입니다. 허가문을 실행 파일 옆에 보존합니다.
 
 ## 효과음
 
@@ -33,6 +36,7 @@ Copyright (c) 2026 Leon Lin
 Copyright (c) 2026 ACEStep
 Copyright (c) 2023-2026 The acestep.cpp authors
 Copyright (c) 2023-2026 The ggml authors
+Copyright (c) 2026 tc-mb
 Copyright (c) 2020 YaoYuan <ibireme@gmail.com>
 Copyright (c) 2017 yhirose
 Copyright (c) 2026 Yuji Hirose. All rights reserved.

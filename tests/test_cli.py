@@ -164,6 +164,14 @@ class Contracts(Sandbox):
             ("tts", "a", "--voice", "F6"),
             ("tts", "a", "--lang", "xx"),
             ("tts", "--file", str(empty)),
+            ("tts", "a", "--style", "밝은 목소리"),
+            ("tts", "a", "--seed", "1"),
+            ("tts", "a", "--engine", "voxcpm2"),
+            ("tts", "a", "--engine", "voxcpm2", "--style", "밝게", "--voice", "F2"),
+            ("tts", "a", "--engine", "voxcpm2", "--style", "밝게", "--lang", "ko"),
+            ("tts", "a", "--engine", "voxcpm2", "--style", "밝게)"),
+            ("tts", "a", "--engine", "voxcpm2", "--style", "밝게", "--seed", "0"),
+            ("tts", "a", "--engine", "voxcpm2", "--reference", str(empty)),
             ("sfx", "page", "--sound", "page/turn"),
             ("sfx", "page", "--n", "13"),
             ("sfx", "page", "--duration", "nan"),
@@ -197,6 +205,15 @@ class Contracts(Sandbox):
             code, data = self.invoke("doctor")
         self.assertEqual(code, 0)
         self.assertTrue(all(e["status"] == "not_installed" for e in data["engines"].values()))
+        for name, engine in data["engines"].items():
+            self.assertRegex(engine["checked_on"], r"^\d{4}-\d{2}-\d{2}$", name)
+            self.assertTrue(runtime.ENGINES[name].get("held", {"reason": "x"})["reason"])
+            self.assertEqual(engine["sources"][0]["revision"], engine["revision"])
+        acting = data["engines"]["voxcpm2"]["sources"]
+        self.assertEqual(
+            [source["kind"] for source in acting], ["git", "huggingface", "huggingface"]
+        )
+        self.assertTrue(all(source["quantized"]["bytes"] for source in acting[1:]))
         self.assertFalse(self.home.exists())
 
     def test_existing_destination(self):
@@ -206,7 +223,12 @@ class Contracts(Sandbox):
         self.assertEqual(self.output.read_bytes(), b"original")
 
     def test_split_one_session(self):
-        args = cli.parser().parse_args(["tts", "첫째\n\n둘째. 셋째.", "--split", "-o", "clips"])
+        script = self.root / "script.txt"
+        script.write_text("첫째\n\n둘째. 셋째.")
+        args = cli.parser().parse_args(
+            ["tts", "--file", str(script), "--split", "-o", str(self.root / "clips")]
+        )
+        cli.validate(args)
         with patch("tiger_audio.generate.run") as run:
             files, info = generate.speech(Runtime("supertonic"), args, self.root)
         run.assert_called_once()
@@ -426,6 +448,103 @@ class Contracts(Sandbox):
                 self.assertIn("--seed", failed.exception.info["hint"])
             else:
                 self.assertEqual(generate.inspect_wav(self.output, "music")["channels"], 2)
+
+
+class ActedSpeech(Sandbox):
+    def wav(self, path, seconds=1, rate=48000, channels=1):
+        with wave.open(str(path), "wb") as out:
+            out.setparams((channels, 2, rate, 0, "NONE", ""))
+            out.writeframes(b"\x01\x02" * channels * round(rate * seconds))
+        return path
+
+    def speak(self, *options, seconds=1, text="첫 문장입니다.\n둘째 문장입니다."):
+        script = self.root / "script.txt"
+        script.write_text(text)
+        args = cli.parser().parse_args(
+            ["tts", "--file", str(script), "--engine", "voxcpm2", *options, "-o", str(self.output)]
+        )
+        cli.validate(args)
+        calls = []
+
+        def run(command, **_):
+            command = list(map(str, command))
+            calls.append(command)
+            self.wav(command[command.index("-o") + 1], seconds)
+
+        with patch("tiger_audio.generate.run", run):
+            outputs, info = generate.acted_speech(Runtime("voxcpm2"), args, self.root)
+        return calls, outputs, info
+
+    def test_described_voice_is_kept_for_every_line(self):
+        calls, outputs, info = self.speak("--style", "지친 남성", "--seed", "7")
+        first, second = calls
+        self.assertIn("(지친 남성)첫 문장입니다.", first)
+        self.assertNotIn("-r", first)
+        self.assertIn("둘째 문장입니다.", second)
+        self.assertEqual(second[second.index("-r") + 1], first[first.index("-o") + 1])
+        self.assertEqual((info["seed"], info["style"]), (7, "지친 남성"))
+        metadata = generate.inspect_wav(outputs[0][0], "tts", rate=48000)
+        self.assertAlmostEqual(metadata["duration_seconds"], 2.3)
+        self.assertFalse(list(self.root.glob(".voice-*")))
+
+    def test_reference_keeps_direction_on_every_line(self):
+        reference = self.wav(self.root / "voice.wav", rate=44100, channels=2)
+        calls, _, info = self.speak("--reference", str(reference), "--style", "다급하게")
+        self.assertTrue(all("-r" in call for call in calls))
+        self.assertTrue(all(any(a.startswith("(다급하게)") for a in call) for call in calls))
+        self.assertEqual(info["reference"], str(reference))
+        self.assertTrue(1 <= info["seed"] < 2**31)
+
+    def test_unfinished_speech_is_rejected(self):
+        with self.assertRaises(assets.Failure) as failed:
+            self.speak("--style", "밝게", text="짧다.", seconds=32)
+        self.assertEqual(failed.exception.code, 4)
+        self.assertIn("--seed", failed.exception.info["hint"])
+
+    def test_phrases_keep_all_text(self):
+        text = "가나다. " * 40 + "마" * 130 + " 끝"
+        parts = list(generate.phrases(text))
+        self.assertTrue(all(0 < len(part) <= 120 for part in parts))
+        self.assertEqual("".join(parts).replace(" ", ""), text.replace(" ", ""))
+        japanese = "今日は会議が三つもありました。" * 12
+        self.assertTrue(all(part.endswith("。") for part in generate.phrases(japanese)))
+        self.assertEqual(list(generate.phrases("本当！？")), ["本当！？"])
+
+    def test_truncated_reference_stops_before_installing(self):
+        reference = self.wav(self.root / "voice.wav", rate=44100)
+        reference.write_bytes(reference.read_bytes()[:-1001])
+        with patch.object(Runtime, "prepare") as prepare:
+            code, data = self.invoke(
+                *("tts", "안녕", "--engine", "voxcpm2", "--reference", str(reference)),
+                *("-o", str(self.output)),
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("잘려", data["error"]["message"])
+        prepare.assert_not_called()
+
+    def test_memory_shortage_stops_and_offers_supertonic_only_when_it_fits(self):
+        for free, offered in [(2_000_000_000, True), (300_000_000, False)]:
+            with (
+                self.subTest(free=free),
+                patch("tiger_audio.runtime.available_memory", return_value=free),
+                patch.object(Runtime, "prepare") as prepare,
+            ):
+                code, data = self.invoke(
+                    *("tts", "안녕", "--engine", "voxcpm2", "--style", "밝게"),
+                    *("-o", str(self.output)),
+                )
+                prepare.assert_not_called()
+                self.assertEqual(code, 3)
+                self.assertIn("3.5 GB", data["error"]["message"])
+                self.assertEqual("alternatives" in data["error"], offered)
+                self.assertEqual("Supertonic" in data["error"]["hint"], offered)
+        self.assertFalse(self.home.exists())
+
+    def test_notes_do_not_change_an_installed_runtime(self):
+        before = Runtime("voxcpm2").path
+        spec = runtime.ENGINES["voxcpm2"] | {"checked_on": "2099-01-01", "held": {}}
+        with patch.dict(runtime.ENGINES, voxcpm2=spec):
+            self.assertEqual(Runtime("voxcpm2").path, before)
 
 
 class Response(io.BytesIO):

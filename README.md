@@ -6,10 +6,10 @@ Apple Silicon Mac과 Linux x86_64에서 음성, 효과음, 음악을 WAV 파일�
 
 ## 첫 파일 만들기
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/)와 Git을 준비하세요. 음성과 효과음은 두 환경 모두 CPU로 생성합니다. 음악을 만들 때만 컴파일러가 필요합니다.
+[uv](https://docs.astral.sh/uv/getting-started/installation/)와 Git을 준비하세요. 기본 음성과 효과음은 두 환경 모두 CPU로 생성합니다. 음악과 VoxCPM2 음성을 만들 때만 컴파일러가 필요합니다.
 
-- **Linux x86_64**에서는 glibc 2.28 이상이 필요합니다. 음악도 CPU로 생성하므로 별도 GPU가 필요 없습니다. Ubuntu와 Debian에서 음악용 빌드 도구가 없다면 `sudo apt install build-essential`로 설치하세요.
-- **Apple Silicon Mac**에서는 음악에 Metal을 사용합니다. Apple 명령줄 개발 도구가 없다면 `xcode-select --install`로 설치하세요.
+- **Linux x86_64**에서는 glibc 2.28 이상이 필요합니다. 음악과 VoxCPM2 음성도 CPU로 생성하므로 별도 GPU가 필요 없습니다. Ubuntu와 Debian에서 빌드 도구가 없다면 `sudo apt install build-essential`로 설치하세요.
+- **Apple Silicon Mac**에서는 음악과 VoxCPM2 음성에 Metal을 사용합니다. Apple 명령줄 개발 도구가 없다면 `xcode-select --install`로 설치하세요.
 
 ```bash
 uv tool install git+https://github.com/MTGVim/tiger-audio --python 3.12.13
@@ -44,6 +44,7 @@ CLI 버전 번호가 같아도 최신 커밋을 받을 수 있습니다. 호환�
 | 처음 쓰는 기능 | Linux 다운로드 | Mac 다운로드 | Apple M4 Pro에서 걸린 시간 |
 |---|---:|---:|---:|
 | 한국어 F2 | 약 442 MB | 약 439 MB | 약 22초 |
+| 연기하는 목소리 (VoxCPM2) | 약 2.39 GB | 약 2.42 GB | 다운로드를 빼고 약 77초 |
 | 효과음 | 약 153 MB | 약 121 MB | 약 37초 |
 | 무보컬 음악 | 약 2.60 GB | 약 2.63 GB | 30초 곡에 약 91초 |
 | 음악 설치 후 보컬 추가 | 약 710 MB | 약 710 MB | 30초 곡에 약 39초 |
@@ -61,9 +62,24 @@ tiger-audio tts --file narration.txt -o narration.wav
 tiger-audio tts --file narration.txt --split -o clips --json
 ```
 
-- `--voice`는 F1~F5, M1~M5 중 하나입니다. 기본 실행에서는 F2만 받고 다른 화자는 선택할 때 해당 프리셋만 추가합니다.
+- 엔진을 고르지 않으면 Supertonic으로 읽습니다. `--voice`는 F1~F5, M1~M5 중 하나입니다. 기본 실행에서는 F2만 받고 다른 화자는 선택할 때 해당 프리셋만 추가합니다.
 - `--lang`은 읽을 언어입니다. 기본값은 `ko`이고 다음 실행에도 그대로 적용되는 설정은 없습니다. 언어를 바꿔도 같은 모델을 쓰며 번역은 하지 않습니다. 31개 코드의 목록은 `tiger-audio tts --help`에서 볼 수 있습니다.
 - UTF-8 대본은 한 파일로 읽습니다. `--split`을 주면 모델을 한 번만 불러와 빈 줄을 건너뛰고 새 폴더에 `001.wav`, `002.wav` 순으로 저장합니다. JSON에는 원본 줄 번호도 들어갑니다.
+
+### 연기하는 목소리
+
+등장인물의 대사처럼 감정을 살려야 하면 VoxCPM2를 고르세요. 정해진 화자 대신 글로 쓴 설명에 맞춰 목소리를 만듭니다. 마음에 드는 목소리가 나오면 그 WAV를 `--reference`로 넘겨 다음 대사에도 같은 목소리를 씁니다.
+
+```bash
+tiger-audio tts "오늘 회의가 세 개나 있었어요. 집에 오니까 벌써 아홉 시네요." --engine voxcpm2 --style "30대 한국인 남성 직장인, 낮고 지친 목소리" --seed 11 -o worker.wav
+tiger-audio tts "아, 오늘은 진짜 못 하겠다." --engine voxcpm2 --reference worker.wav --style "한숨을 쉬며 지친 말투" -o line-1.wav
+```
+
+- `--style`에는 나이, 성별, 음색과 말투를 씁니다. `--reference`와 함께 쓰면 목소리는 참조 음원에서, 말투는 설명에서 가져옵니다. 둘 중 하나는 필요합니다.
+- `--reference`는 소리가 있는 1~30초 길이의 16비트 PCM WAV를 받습니다. **실제 사람의 목소리는 본인이나 권한이 있는 당사자가 허락한 경우에만 쓰세요.** 사칭, 사기와 허위 정보에는 쓸 수 없습니다. 다른 합성 음성을 복제할 수도 있지만 원래 엔진으로 직접 읽는 편이 낫습니다.
+- 대본이 여러 줄이고 `--reference`가 없으면 첫 구절에서 만든 목소리로 끝까지 읽습니다. `--split`도 함께 쓸 수 있습니다.
+- `--seed`를 생략하면 무작위로 정하고 `--json` 결과에 남깁니다. 문장이 끝나지 않으면 파일을 저장하지 않고 다른 시드를 안내합니다.
+- 사용할 수 있는 메모리가 약 3.5 GB보다 적으면 다운로드 전에 멈추고 필요한 용량과 현재 용량을 알립니다. Supertonic을 실행할 메모리가 있을 때만 Supertonic을 함께 제안합니다. 엔진을 자동으로 바꾸지는 않습니다.
 
 ## 효과음
 
@@ -106,19 +122,19 @@ tiger-audio doctor --json
 tiger-audio tts "오늘의 소식입니다." -o news.wav --json
 ```
 
-`doctor`는 다운로드 없이 설치 경로, 버전, 엔진별 파일 크기, 준비된 화자와 음악 모드, 누락 파일을 확인합니다. `not_installed`는 아직 쓰지 않은 엔진입니다. `incomplete`라면 해당 생성 명령을 다시 실행하세요. 디스크 전체 사용량은 공유 Python과 캐시까지 포함하므로 더 큽니다.
+`doctor`는 다운로드 없이 설치 경로, 버전, 고정한 버전을 마지막으로 점검한 날짜(`checked_on`), 엔진별 파일 크기, 준비된 화자와 음악 모드, 누락 파일을 확인합니다. `not_installed`는 아직 쓰지 않은 엔진입니다. `incomplete`라면 해당 생성 명령을 다시 실행하세요. 디스크 전체 사용량은 공유 Python과 캐시까지 포함하므로 더 큽니다.
 
 모든 하위 명령은 `--json`을 지원합니다. 진행 상황은 표준 오류로 보내며 표준 출력에는 JSON 객체 하나를 씁니다. 성공 시 `files`에 절대 경로와 길이, 채널, 샘플레이트를 담습니다. 생성 실패 시 `error.message`와 `error.hint`를 확인하세요. 종료 코드는 성공 0, 입력 오류 2, 설치·환경 오류 3, 합성·출력 오류 4, 사용자 중단 130입니다.
 
 ## 저장 위치와 제거
 
-기본 폴더는 `~/.tigeraudio/`입니다. 모델은 `models/`, 격리된 실행 환경은 `runtimes/`, 다운로드와 빌드 캐시는 `cache/`에 둡니다. 위치를 바꾸려면 첫 실행 전에 `TIGER_AUDIO_HOME`을 지정하세요. 기존 모델이 있으면 `TIGER_AUDIO_MODEL_SOURCE`에 Supertonic의 `onnx/`와 `voice_styles/`가 있는 상위 폴더 또는 음악 GGUF 파일이 있는 폴더를 지정할 수 있습니다. 일치하는 파일만 복사하고 빠진 파일은 내려받습니다.
+기본 폴더는 `~/.tigeraudio/`입니다. 모델은 `models/`, 격리된 실행 환경은 `runtimes/`, 다운로드와 빌드 캐시는 `cache/`에 둡니다. 위치를 바꾸려면 첫 실행 전에 `TIGER_AUDIO_HOME`을 지정하세요. 기존 모델이 있으면 `TIGER_AUDIO_MODEL_SOURCE`에 Supertonic의 `onnx/`와 `voice_styles/`가 있는 상위 폴더 또는 음악이나 VoxCPM2의 GGUF 파일이 있는 폴더를 지정할 수 있습니다. 일치하는 파일만 복사하고 빠진 파일은 내려받습니다.
 
 `uv tool uninstall tiger-audio`는 CLI를 제거합니다. 모델, 런타임과 출력 파일은 남습니다. uv 도구 환경과 설치 캐시, Apple 개발 도구의 캐시는 각 도구에서 관리합니다.
 
 ## 검증과 라이선스
 
-Apple M4 Pro에서 한국어·영어·일본어 음성, 효과음, 무보컬 음악과 한국어·영어 가사 입력을 검증했습니다. Ubuntu 24.04의 Intel N100(메모리 3.8 GiB)에서 CPU로 한국어 음성, 효과음, 배경음악과 한국어 가사를 넣은 곡을 생성했습니다. 설치 후 8초 음악 생성에 약 1분 53초가 걸렸습니다. 짧은 곡은 끝부분이 길게 비기도 합니다. 편집 전 실제 소리가 이어지는 구간을 확인하세요. [실행 기록](VERIFICATION.md) · [제품 설계](SPEC.md) · [제작 기록 조사](RESEARCH.md)
+Apple M4 Pro에서 한국어·영어·일본어 음성, 효과음, 무보컬 음악과 한국어·영어 가사 입력을 검증했습니다. VoxCPM2는 Apple M4 Pro에서만 실행했으며 Linux에서의 합성은 아직 검증하지 않았습니다. Ubuntu 24.04의 Intel N100(메모리 3.8 GiB)에서 CPU로 한국어 음성, 효과음, 배경음악과 한국어 가사를 넣은 곡을 생성했습니다. 설치 후 8초 음악 생성에 약 1분 53초가 걸렸습니다. 짧은 곡은 끝부분이 길게 비기도 합니다. 편집 전 실제 소리가 이어지는 구간을 확인하세요. [실행 기록](VERIFICATION.md) · [제품 설계](SPEC.md) · [제작 기록 조사](RESEARCH.md)
 
 자체 코드는 [MIT](LICENSE)입니다. 엔진과 모델에는 [각 배포처의 조건](THIRD_PARTY.md)이 적용됩니다. 개발용 테스트는 `PYTHONPATH=src python3 -m unittest discover -s tests`로 실행할 수 있습니다.
 

@@ -21,6 +21,7 @@
 | 0001 | [엔진별 실행 환경을 처음 사용할 때 준비합니다.](adr/0001-isolated-runtimes.md) |
 | 0002 | [모델 리비전과 런타임 키를 분리합니다.](adr/0002-asset-reuse.md) |
 | 0003 | [Apple Silicon에서 음악은 Metal로 합성하고 보컬에만 플래너를 사용합니다.](adr/0003-ace-step-metal.md) |
+| 0004 | [연기하는 목소리는 VoxCPM2 4비트 모델로 만들고 기본 음성은 Supertonic으로 유지합니다.](adr/0004-voxcpm2-acting.md) |
 
 ## 결정 기록 관리
 
